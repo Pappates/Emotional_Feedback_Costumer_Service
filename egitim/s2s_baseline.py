@@ -43,6 +43,7 @@ Bölümler (her biri ayrı .jsonl dosyasına satır satır yazılır; Colab kopa
 
 Kullanım (Colab, L4 veya A100; TR-Omni ~17 GB GPU belleği ister, tek T4 yetmez). İki 16 GB'lık kartta (Kaggle 2×T4)
 --iki_gpu: düşünür 0. karta, konuşucu ve Whisper 1. karta yüklenir; yalnızca omni_sirali ve omni_demo için.
+T4'te --konusucu_fp16 konuşucuyu fp16 çalıştırır (bf16 T4'te yavaş).
   python egitim/s2s_baseline.py --turev "<TurEV Sound Source>" --model <TR-Omni klasörü> \
       --musteri <enjeksiyon_ses klasörü> --cikti <çıktı klasörü> [--adet 40] [--bolum e2v_algi omni_algi ...]
 Özet: <çıktı>/ozet.json
@@ -186,6 +187,7 @@ def e2v_class(scores: dict[str, float]) -> int:
 
 _OMNI = None
 IKI_GPU = False   # --iki_gpu: düşünür cuda:0, konuşucu cuda:1
+KONUSUCU_FP16 = False   # --konusucu_fp16: VoxCPM2 bf16 yerine fp16 (T4 bf16'yı donanımda hızlı çalıştırmaz)
 
 
 def konusucu_gpu():
@@ -201,6 +203,9 @@ def omni(model_dir: str):
         sys.path.insert(0, model_dir)
         from tr_omni import TROmni
         t0 = time.time()
+        if KONUSUCU_FP16:   # VoxCPM2 dtype'ı config.json'dan okur; çalışma dtype'ını seçen fonksiyon değiştirilir
+            import voxcpm.model.voxcpm2 as V
+            V.pick_runtime_dtype = lambda device, dtype: "float16"
         if IKI_GPU:
             T = sys.modules["tr_omni"]
             _OMNI = TROmni.__new__(TROmni)
@@ -292,8 +297,8 @@ def _speak_akis(tk, text, states, goffs, timesteps, seed, olay):
         toks[0, :P] = torch.tensor(tk.prompt_ids, device="cuda")
         toks[0, P:P + n] = torch.tensor(ids, device="cuda")
         toks[0, P + n] = T.AUDIO_START
-        feat = torch.zeros(1, L, 4, 64, device="cuda", dtype=torch.bfloat16)
-        feat[0, P + n + 1:] = tk.prompt_feat.to("cuda", torch.bfloat16)
+        feat = torch.zeros(1, L, 4, 64, device="cuda", dtype=m._dtype())
+        feat[0, P + n + 1:] = tk.prompt_feat.to("cuda", m._dtype())
         am = torch.zeros(1, L, dtype=torch.int32, device="cuda")
         am[0, P + n + 1:] = 1
         mask = torch.zeros(1, L, device="cuda")
@@ -527,9 +532,11 @@ def main():
     ap.add_argument("--bolum", nargs="+", default=BOLUMLER, choices=BOLUMLER)
     ap.add_argument("--iki_gpu", action="store_true",
                     help="düşünür 0., konuşucu 1. karta (2×16 GB, ör. Kaggle T4 x2); omni_sirali ve omni_demo için")
+    ap.add_argument("--konusucu_fp16", action="store_true",
+                    help="konuşucu (VoxCPM2) fp16; yalnızca omni_sirali ve omni_demo (akışlı yol) için")
     a = ap.parse_args()
-    global IKI_GPU
-    IKI_GPU = a.iki_gpu
+    global IKI_GPU, KONUSUCU_FP16
+    IKI_GPU, KONUSUCU_FP16 = a.iki_gpu, a.konusucu_fp16
     out = Path(a.cikti)
     (out / "sohbet_ses").mkdir(parents=True, exist_ok=True)
     R = {b: Jsonl(out / f"{b}.jsonl") for b in BOLUMLER}
