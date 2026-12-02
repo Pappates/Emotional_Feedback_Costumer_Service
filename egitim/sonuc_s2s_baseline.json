@@ -297,6 +297,23 @@
    "empati_orani": 0.55,
    "sizinti": 0
   },
-  "not": "Uçtan uca tur: Whisper large-v3-turbo + emotion2vec+ ile canlı öfke ölçümü (core/psych.anger_score), not + kısa cevap talimatı, önce düşünür sonra konuşucu (akış + derleme + 8 adım). toplam_ilk_ses = ses tanıma + öfke ölçümü + ilk ses; sessizlik algısı hariç. Ölçüm 26.11.2026. Sesler: demo/omni_demo/."
+  "not": "Uçtan uca tur: Whisper large-v3-turbo + emotion2vec+ ile canlı öfke ölçümü (core/psych.anger_score), not + kısa cevap talimatı, önce düşünür sonra konuşucu (akış + derleme + 8 adım). toplam_ilk_ses = ses tanıma + öfke ölçümü + ilk ses; sessizlik algısı hariç. Ölçüm 26.11.2026. Sesler: demo/omni_demo/.",
+  "Tesla T4 x2, konusucu fp16": {
+   "n": 20,
+   "ofke_spearman": 0.817,
+   "asr_ort": 0.548,
+   "e2v_ort": 0.097,
+   "dusunur_ort": 6.52,
+   "ilk_ses_ort": 7.94,
+   "toplam_ilk_ses_ort": 8.58,
+   "toplam_ilk_ses_medyan": 8.28,
+   "toplam_ilk_ses_max": 10.81,
+   "rtf_ort": 1.87,
+   "takilmali": 20,
+   "kelime_ort": 14.25,
+   "empati_orani": 0.55,
+   "sizinti": 0
+  },
+  "not_t4": "Kaggle 2×T4, --iki_gpu (düşünür cuda:0, konuşucu cuda:1), 02.12.2026. bf16 konuşucuyla ilk 10 cevapta toplam ilk ses 7,4-9,7 sn, takılma 6-8,9 sn (oturum durduruldu, özet yok). Konuşucu fp16 ~%15 hızlandırdı (3,4 -> 4,0 adım/sn) ama yetmedi: düşünür 6,5 sn (L4'te 1,9), konuşucu gerçek zamanın yarı hızında (oran 1,87), 20 cevabın hepsi takılıyor. T4 canlı demo için yetersiz; kayıtlı demo üretmek için çalışır."
  }
 }

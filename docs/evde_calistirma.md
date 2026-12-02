@@ -47,8 +47,17 @@ sığmaz; `--iki_gpu` ile düşünür 0. karta, konuşucu ve Whisper 1. karta y�
 4. Hücreleri sırayla çalıştır. Müşteri sesleri depoda (`demo/omni_demo/musteri/`), Drive gerekmez.
 5. Sonuçlar `/kaggle/working/s2s_cikti` altında; Output panelinden indir.
 
-Henüz Kaggle'da denenmedi. Riskler: T4 bf16'yı donanımda hızlı çalıştırmaz (L4'ten yavaş olabilir) ve
-`torch.compile` T4'te sorun çıkarabilir. İlk çalıştırmanın çıktısı bunu gösterecek.
+**Ölçüm (02.12.2026):** model iki T4'e sığıyor, derleme çalışıyor, cevaplar L4'teki kadar doğru. Ama yavaş:
+
+| | L4 (Colab) | 2×T4, bf16 | 2×T4, konuşucu fp16 |
+|---|---|---|---|
+| Düşünür | 1,9 sn | - | 6,5 sn |
+| Müşteri sustuktan sonra ilk ses | 2,5 sn | 7,4-9,7 sn (10 cevap) | 8,6 sn (medyan 8,3) |
+| Takılan cevap | 0/20 | 10/10 | 20/20 (oran 1,87) |
+
+T4 bf16'yı donanımda hızlı çalıştırmıyor. `--konusucu_fp16` konuşucuyu ~%15 hızlandırıyor, yetmiyor. Düşünür için
+`--dusunur_fp16` deneysel (Gemma fp16'da taşabilir), henüz ölçülmedi. Sonuç: Kaggle T4 kayıtlı demo sesi üretmek
+ve deney için uygun, canlı demo için değil; canlı demo L4 ya da daha hızlı GPU ister.
 
 ## 24 GB'lık bir GPU ile kurulum
 
