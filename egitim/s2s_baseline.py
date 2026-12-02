@@ -188,6 +188,29 @@ def e2v_class(scores: dict[str, float]) -> int:
 _OMNI = None
 IKI_GPU = False   # --iki_gpu: düşünür cuda:0, konuşucu cuda:1
 KONUSUCU_FP16 = False   # --konusucu_fp16: VoxCPM2 bf16 yerine fp16 (T4 bf16'yı donanımda hızlı çalıştırmaz)
+DUSUNUR_FP16 = False    # --dusunur_fp16: Gemma düşünür fp16 (deneysel; Gemma fp16'da taşabilir)
+
+
+@contextlib.contextmanager
+def dusunur_dtype():
+    """Thinker AutoModelForMultimodalLM'i bf16 sabit yükler; --dusunur_fp16'da yükleme fp16'ya çevrilir."""
+    if not DUSUNUR_FP16:
+        yield
+        return
+    import torch
+    import transformers
+    asil = transformers.AutoModelForMultimodalLM
+
+    class Fp16:
+        @staticmethod
+        def from_pretrained(path, **kw):
+            return asil.from_pretrained(path, **{**kw, "dtype": torch.float16})
+
+    transformers.AutoModelForMultimodalLM = Fp16
+    try:
+        yield
+    finally:
+        transformers.AutoModelForMultimodalLM = asil
 
 
 def konusucu_gpu():
@@ -209,12 +232,17 @@ def omni(model_dir: str):
         if IKI_GPU:
             T = sys.modules["tr_omni"]
             _OMNI = TROmni.__new__(TROmni)
-            _OMNI.thinker = T.Thinker(os.path.join(model_dir, "thinker"))
+            with dusunur_dtype():
+                _OMNI.thinker = T.Thinker(os.path.join(model_dir, "thinker"))
             with konusucu_gpu():
                 _OMNI.talker = T.Talker(os.path.join(model_dir, "talker"))
             _OMNI.sr = 48000
         else:
-            _OMNI = TROmni(model_dir)
+            with dusunur_dtype():
+                _OMNI = TROmni(model_dir)
+        if DUSUNUR_FP16 and _OMNI.thinker.fast is not None:   # FastDecoder'ın katman başı girdi tamponu bf16 sabit
+            import torch
+            _OMNI.thinker.fast._ple = _OMNI.thinker.fast._ple.to(torch.float16)
         print(f"TR-Omni yüklendi ({time.time() - t0:.0f} sn)", flush=True)
     return _OMNI
 
@@ -534,9 +562,11 @@ def main():
                     help="düşünür 0., konuşucu 1. karta (2×16 GB, ör. Kaggle T4 x2); omni_sirali ve omni_demo için")
     ap.add_argument("--konusucu_fp16", action="store_true",
                     help="konuşucu (VoxCPM2) fp16; yalnızca omni_sirali ve omni_demo (akışlı yol) için")
+    ap.add_argument("--dusunur_fp16", action="store_true",
+                    help="düşünür (Gemma) fp16; deneysel, T4 için. Gemma fp16'da taşıp bozuk cevap verebilir")
     a = ap.parse_args()
-    global IKI_GPU, KONUSUCU_FP16
-    IKI_GPU, KONUSUCU_FP16 = a.iki_gpu, a.konusucu_fp16
+    global IKI_GPU, KONUSUCU_FP16, DUSUNUR_FP16
+    IKI_GPU, KONUSUCU_FP16, DUSUNUR_FP16 = a.iki_gpu, a.konusucu_fp16, a.dusunur_fp16
     out = Path(a.cikti)
     (out / "sohbet_ses").mkdir(parents=True, exist_ok=True)
     R = {b: Jsonl(out / f"{b}.jsonl") for b in BOLUMLER}
