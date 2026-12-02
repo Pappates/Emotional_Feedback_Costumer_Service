@@ -49,15 +49,17 @@ sığmaz; `--iki_gpu` ile düşünür 0. karta, konuşucu ve Whisper 1. karta y�
 
 **Ölçüm (02.12.2026):** model iki T4'e sığıyor, derleme çalışıyor, cevaplar L4'teki kadar doğru. Ama yavaş:
 
-| | L4 (Colab) | 2×T4, bf16 | 2×T4, konuşucu fp16 |
-|---|---|---|---|
-| Düşünür | 1,9 sn | - | 6,5 sn |
-| Müşteri sustuktan sonra ilk ses | 2,5 sn | 7,4-9,7 sn (10 cevap) | 8,6 sn (medyan 8,3) |
-| Takılan cevap | 0/20 | 10/10 | 20/20 (oran 1,87) |
+| | L4 (Colab) | 2×T4, bf16 | 2×T4, konuşucu fp16 | 2×T4, ikisi de fp16 |
+|---|---|---|---|---|
+| Düşünür | 1,9 sn | - | 6,5 sn | 2,5 sn |
+| Müşteri sustuktan sonra ilk ses | 2,5 sn | 7,4-9,7 sn (10 cevap) | 8,6 sn (medyan 8,3) | **3,5 sn (medyan 3,4, en çok 4,2)** |
+| Konuşucu oranı (1'in altı gerçek zaman) | 0,96 | - | 1,87 | 1,60 |
+| Takılan cevap | 0/20 | 10/10 | 20/20 | 20/20 |
 
-T4 bf16'yı donanımda hızlı çalıştırmıyor. `--konusucu_fp16` konuşucuyu ~%15 hızlandırıyor, yetmiyor. Düşünür için
-`--dusunur_fp16` deneysel (Gemma fp16'da taşabilir), henüz ölçülmedi. Sonuç: Kaggle T4 kayıtlı demo sesi üretmek
-ve deney için uygun, canlı demo için değil; canlı demo L4 ya da daha hızlı GPU ister.
+T4 bf16'yı donanımda hızlı çalıştırmıyor. `--dusunur_fp16` düşünürü 6,5 sn'den 2,5 sn'ye indiriyor; Gemma fp16'da
+taşmadı, cevap metinleri bf16 ile aynı, empati %55. Kalan sorun konuşucu: gerçek zamana yetişmiyor, ses her cevapta
+takılıyor. Sonuç: Kaggle T4'te ilk ses L4'e yakın (3,5 sn), ama akış kesik; kayıtlı demo sesi üretmek ve deney için
+uygun, kesintisiz canlı demo için değil.
 
 ## 24 GB'lık bir GPU ile kurulum
 

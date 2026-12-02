@@ -314,6 +314,22 @@
    "empati_orani": 0.55,
    "sizinti": 0
   },
-  "not_t4": "Kaggle 2×T4, --iki_gpu (düşünür cuda:0, konuşucu cuda:1), 02.12.2026. bf16 konuşucuyla ilk 10 cevapta toplam ilk ses 7,4-9,7 sn, takılma 6-8,9 sn (oturum durduruldu, özet yok). Konuşucu fp16 ~%15 hızlandırdı (3,4 -> 4,0 adım/sn) ama yetmedi: düşünür 6,5 sn (L4'te 1,9), konuşucu gerçek zamanın yarı hızında (oran 1,87), 20 cevabın hepsi takılıyor. T4 canlı demo için yetersiz; kayıtlı demo üretmek için çalışır."
+  "not_t4": "Kaggle 2×T4, --iki_gpu (düşünür cuda:0, konuşucu cuda:1), 02.12.2026. bf16 konuşucuyla ilk 10 cevapta toplam ilk ses 7,4-9,7 sn, takılma 6-8,9 sn (oturum durduruldu, özet yok). Konuşucu fp16 ~%15 hızlandırdı (3,4 -> 4,0 adım/sn) ama yetmedi: düşünür 6,5 sn (L4'te 1,9), konuşucu gerçek zamanın yarı hızında (oran 1,87), 20 cevabın hepsi takılıyor. T4 canlı demo için yetersiz; kayıtlı demo üretmek için çalışır. Düşünür de fp16 (--dusunur_fp16): taşma yok, cevap metinleri bf16 ile aynı; düşünür 6,5 -> 2,5 sn, ilk ses 8,6 -> 3,5 sn. Konuşucu hâlâ gerçek zamana yetişmiyor (oran 1,60), 20 cevabın hepsi takılıyor.",
+  "Tesla T4 x2, dusunur + konusucu fp16": {
+   "n": 20,
+   "ofke_spearman": 0.817,
+   "asr_ort": 0.512,
+   "e2v_ort": 0.091,
+   "dusunur_ort": 2.476,
+   "ilk_ses_ort": 2.903,
+   "toplam_ilk_ses_ort": 3.505,
+   "toplam_ilk_ses_medyan": 3.415,
+   "toplam_ilk_ses_max": 4.2,
+   "rtf_ort": 1.596,
+   "takilmali": 20,
+   "kelime_ort": 14.05,
+   "empati_orani": 0.55,
+   "sizinti": 0
+  }
  }
 }
