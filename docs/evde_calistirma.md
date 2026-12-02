@@ -35,6 +35,21 @@ TR-Omni-E4B bf16 hâliyle ~17 GB GPU belleği ister (düşünür + konuşucu bir
 3. **TR-Omni'yi kuantize edip denemek.** Düşünürü 4-bit, konuşucuyu bf16 yükleyip belleğin yetip yetmediği ve
    kalitenin korunup korunmadığı ölçülmeli. Belirsiz bir deneme; demo için önerilmez.
 
+## GPU'suz bilgisayardan: Kaggle 2×T4 (ücretsiz)
+
+Şirket bilgisayarında GPU yok. Kaggle haftada ~30 saat ücretsiz **GPU T4 x2** (2×16 GB) veriyor. TR-Omni tek T4'e
+sığmaz; `--iki_gpu` ile düşünür 0. karta, konuşucu ve Whisper 1. karta yüklenir.
+
+1. kaggle.com'da hesabı telefonla doğrula (internet erişimi için gerekli).
+2. New Notebook > File > Import Notebook > GitHub: `Pappates/Emotional_Feedback_Costumer_Service`, dal
+   `asama2/s2s-baseline`, dosya `egitim/s2s_kaggle.ipynb`.
+3. Settings: Accelerator **GPU T4 x2**, Internet **On**.
+4. Hücreleri sırayla çalıştır. Müşteri sesleri depoda (`demo/omni_demo/musteri/`), Drive gerekmez.
+5. Sonuçlar `/kaggle/working/s2s_cikti` altında; Output panelinden indir.
+
+Henüz Kaggle'da denenmedi. Riskler: T4 bf16'yı donanımda hızlı çalıştırmaz (L4'ten yavaş olabilir) ve
+`torch.compile` T4'te sorun çıkarabilir. İlk çalıştırmanın çıktısı bunu gösterecek.
+
 ## 24 GB'lık bir GPU ile kurulum
 
 Linux ya da Windows'ta WSL2 (Ubuntu) önerilir: ölçülen hızlandırma `torch.compile` kullanır ve Windows'ta sorunlu.

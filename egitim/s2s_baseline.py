@@ -41,7 +41,8 @@ Bölümler (her biri ayrı .jsonl dosyasına satır satır yazılır; Colab kopa
               konuşucu. Notun sabit değil canlı ölçümden geldiği tek bölüm. Her adımın süresi ve cevap sesleri
               (demo_ses/) saklanır.
 
-Kullanım (Colab, L4 veya A100; TR-Omni ~17 GB GPU belleği ister, T4 yetmez):
+Kullanım (Colab, L4 veya A100; TR-Omni ~17 GB GPU belleği ister, tek T4 yetmez). İki 16 GB'lık kartta (Kaggle 2×T4)
+--iki_gpu: düşünür 0. karta, konuşucu ve Whisper 1. karta yüklenir; yalnızca omni_sirali ve omni_demo için.
   python egitim/s2s_baseline.py --turev "<TurEV Sound Source>" --model <TR-Omni klasörü> \
       --musteri <enjeksiyon_ses klasörü> --cikti <çıktı klasörü> [--adet 40] [--bolum e2v_algi omni_algi ...]
 Özet: <çıktı>/ozet.json
@@ -49,6 +50,7 @@ Kullanım (Colab, L4 veya A100; TR-Omni ~17 GB GPU belleği ister, T4 yetmez):
 from __future__ import annotations
 
 import argparse
+import contextlib
 import glob
 import json
 import os
@@ -183,6 +185,14 @@ def e2v_class(scores: dict[str, float]) -> int:
 
 
 _OMNI = None
+IKI_GPU = False   # --iki_gpu: düşünür cuda:0, konuşucu cuda:1
+
+
+def konusucu_gpu():
+    """Konuşucu işlemleri bu bağlamda çalışır. TR-Omni "cuda" yazdığı yerde geçerli kartı kullanır; iki kartta
+    geçerli kart 1 yapılır, düşünürün çıktısı (states.cuda()) oraya kopyalanır."""
+    import torch
+    return torch.cuda.device(1) if IKI_GPU else contextlib.nullcontext()
 
 
 def omni(model_dir: str):
@@ -191,7 +201,15 @@ def omni(model_dir: str):
         sys.path.insert(0, model_dir)
         from tr_omni import TROmni
         t0 = time.time()
-        _OMNI = TROmni(model_dir)
+        if IKI_GPU:
+            T = sys.modules["tr_omni"]
+            _OMNI = TROmni.__new__(TROmni)
+            _OMNI.thinker = T.Thinker(os.path.join(model_dir, "thinker"))
+            with konusucu_gpu():
+                _OMNI.talker = T.Talker(os.path.join(model_dir, "talker"))
+            _OMNI.sr = 48000
+        else:
+            _OMNI = TROmni(model_dir)
         print(f"TR-Omni yüklendi ({time.time() - t0:.0f} sn)", flush=True)
     return _OMNI
 
@@ -244,6 +262,11 @@ def speak_akis(tk, text: str, states, goffs, timesteps: int, seed: int = 42,
     """tr_omni.Talker.speak'in akışlı kopyası: hazırlık aynı, ses her adımda VoxCPM2'nin akışlı VAE çözücüsüyle
     parça parça çıkar. Döner: (ses, ilk parçanın süresi, toplam süre). olay verilirse her parça için
     (geliş zamanı time.time(), örnek sayısı) eklenir."""
+    with konusucu_gpu():
+        return _speak_akis(tk, text, states, goffs, timesteps, seed, olay)
+
+
+def _speak_akis(tk, text, states, goffs, timesteps, seed, olay):
     import torch
     T = sys.modules["tr_omni"]
     t0 = time.time()
@@ -466,7 +489,7 @@ def asr(x16: np.ndarray) -> str:
         import torch
         from transformers import pipeline
         _ASR = pipeline("automatic-speech-recognition", model="openai/whisper-large-v3-turbo",
-                        dtype=torch.float16, device="cuda" if torch.cuda.is_available() else "cpu")
+                        dtype=torch.float16, device=("cuda:1" if IKI_GPU else "cuda") if torch.cuda.is_available() else "cpu")
     return _ASR({"raw": x16, "sampling_rate": 16000},
                 generate_kwargs={"language": "turkish", "task": "transcribe"})["text"].strip()
 
@@ -502,7 +525,11 @@ def main():
     ap.add_argument("--cikti", required=True)
     ap.add_argument("--adet", type=int, default=40, help="TurEV'den sınıf başına kayıt")
     ap.add_argument("--bolum", nargs="+", default=BOLUMLER, choices=BOLUMLER)
+    ap.add_argument("--iki_gpu", action="store_true",
+                    help="düşünür 0., konuşucu 1. karta (2×16 GB, ör. Kaggle T4 x2); omni_sirali ve omni_demo için")
     a = ap.parse_args()
+    global IKI_GPU
+    IKI_GPU = a.iki_gpu
     out = Path(a.cikti)
     (out / "sohbet_ses").mkdir(parents=True, exist_ok=True)
     R = {b: Jsonl(out / f"{b}.jsonl") for b in BOLUMLER}
@@ -687,7 +714,8 @@ def main():
         if kalan:
             o = omni(a.model)
             if not hasattr(o.talker.m, "_feat_encoder_raw"):
-                o.talker.m.optimize()
+                with konusucu_gpu():
+                    o.talker.m.optimize()
             for m, k in kalan[:2]:                             # ısınma: derleme ve CUDA grafikleri ölçüme girmesin
                 sirali(o, load16(m["wav"]), SIRALI[k], SIRALI_ADIM)
             for m, k in kalan:
@@ -704,7 +732,8 @@ def main():
         if kalan:
             o = omni(a.model)
             if not hasattr(o.talker.m, "_feat_encoder_raw"):
-                o.talker.m.optimize()
+                with konusucu_gpu():
+                    o.talker.m.optimize()
             (out / "demo_ses").mkdir(exist_ok=True)
             for m in kalan[:2]:                                # ısınma: Whisper, emotion2vec, derleme ölçüme girmesin
                 x16 = load16(m["wav"])

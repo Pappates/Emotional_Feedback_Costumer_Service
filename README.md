@@ -385,6 +385,8 @@ olarak **emotion2vec+ base** ile sürer. Çağrı kaydı olmadığından eğitim
   * Uçtan uca demo (`omni_demo`, 26.11.2026): Whisper + emotion2vec+ ile canlı öfke ölçümü, not, kısa cevap, önce
     düşünür sonra konuşucu. Müşteri sustuktan sonra ilk ses 2,53 sn (en çok 2,96), takılma yok, empati %55
     (bazı kızgın cümleler kaçırılıyor). Sesler ve sayfa: `demo/omni_demo/demo.html`.
+  * GPU'suz bilgisayardan çalıştırmak için Kaggle 2×T4 defteri: `egitim/s2s_kaggle.ipynb` (`--iki_gpu`, düşünür ve
+    konuşucu ayrı kartlarda). Kurulum: `docs/evde_calistirma.md`. Henüz Kaggle'da denenmedi.
     Ayrıntı: `docs/sesten_sese_saha_arastirmasi.md` bölüm 7.
 
 ## Kota, yedek modeller ve kayıt (ÖNEMLİ)
