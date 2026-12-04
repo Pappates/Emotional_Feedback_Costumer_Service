@@ -153,6 +153,12 @@ ayar şimdilik gerekmiyor; öfke notu yaklaşımı çalışıyor.
   kızgın sürüm belirgin daha yüksek/tiz olduğu hâlde 0 kızgın). TurEV + bu küme ile ince ayar yine kazandırmadı:
   TurEV 0,791 -> 0,751, çelişkili küme 0,659 -> 0,604, sentetik müşteri 0,449 -> 0,344. Sonuç: tam ince ayar şu veriyle
   doğru kaldıraç değil; hazır model kalır. Çelişkili küme test kümesi olarak tutulur.
+* **Üçüncü deneme (aynı gün, Creator paketi, Kaggle T4):** `data/celiskili_ofke2`: 48 cümle, 46 ses (40 Türkçe kütüphane
+  sesi + 6 hazır), 920 kayıt (~55 bin kredi). Eğitim `--epoch 3 --lr 1e-5 --dondur 4` (ses kodlayıcı ve ilk 4 blok
+  donuk, 28M/94M parametre). **İlk olumlu sonuç:** "kızgın mı?" UAR toplam 0,772 -> 0,809 (5 katın 5'inde arttı), TurEV
+  0,865 -> 0,888, çelişkili küme 0,659 -> 0,701; TurEV 4 duygu UAR korunuyor (0,791 -> 0,790). Sentetik müşteri
+  Spearman 0,449 -> 0,414 (n=20). Sonraki: modeli Drive'a/indirip `core/local.py`'de (LOKAL_SES_DUYGU yanında ağırlık
+  yükleme) denemek, omni_demo'yu yeni modelle tekrar ölçmek.
 * Şirket Jupyter sunucusu internete kapalı: gerçek veriyle eğitim ileride orada, çevrim dışı paketle (kod + ~360
   MB model + `.whl` dosyaları, Jupyter Upload ile) yapılır.
 

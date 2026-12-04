@@ -221,5 +221,112 @@
    "ince_spearman_kizgin_ofke": 0.344
   },
   "not": "Çelişkili veri eklemek de kazandırmadı; TurEV'de 0,791 -> 0,751, çelişkili kümede kızgın mı 0,659 -> 0,604, sentetik müşteride 0,449 -> 0,344. 93 kayıt 1735'in yanında az; model yine ezberliyor. Hazır model korunur. Çelişkili küme, hazır modelin zayıflığını gösteren bir test kümesi olarak değerli: kızgın mı UAR 0,66."
+ },
+ "turev_celiskili2_donuk": {
+  "tarih": "2026-12-04",
+  "cihaz": "Tesla T4 (Kaggle)",
+  "veri": "TurEV-DB (1735 kayıt, 6 konuşmacı) + data/celiskili_ofke2 (920 kayıt, 46 ElevenLabs sesi: 40 Türkçe + 6 hazır; Angry/Calm)",
+  "ayar": {
+   "kat": 5,
+   "epoch": 3,
+   "lr": 1e-05,
+   "bs": 8,
+   "kirp_sn": 6,
+   "dondur": 4,
+   "egitilen_parametre": "28.4M / 93.8M"
+  },
+  "hazir": {
+   "uar4": 0.7521,
+   "kizgin_mi_uar": 0.7724
+  },
+  "ince": {
+   "uar4": 0.753,
+   "kizgin_mi_uar": 0.8093
+  },
+  "kaynak": {
+   "turev": {
+    "hazir": {
+     "uar4": 0.791,
+     "kizgin_mi_uar": 0.8651
+    },
+    "ince": {
+     "uar4": 0.7898,
+     "kizgin_mi_uar": 0.8879
+    }
+   },
+   "celiskili_ofke2": {
+    "hazir": {
+     "uar4": 0.562,
+     "kizgin_mi_uar": 0.6587
+    },
+    "ince": {
+     "uar4": 0.6261,
+     "kizgin_mi_uar": 0.7011
+    }
+   }
+  },
+  "katlar": [
+   {
+    "kat": 1,
+    "hazir": {
+     "uar4": 0.7511,
+     "kizgin_mi_uar": 0.8045
+    },
+    "ince": {
+     "uar4": 0.7477,
+     "kizgin_mi_uar": 0.815
+    }
+   },
+   {
+    "kat": 2,
+    "hazir": {
+     "uar4": 0.7458,
+     "kizgin_mi_uar": 0.7934
+    },
+    "ince": {
+     "uar4": 0.7723,
+     "kizgin_mi_uar": 0.8493
+    }
+   },
+   {
+    "kat": 3,
+    "hazir": {
+     "uar4": 0.7457,
+     "kizgin_mi_uar": 0.7191
+    },
+    "ince": {
+     "uar4": 0.7674,
+     "kizgin_mi_uar": 0.7508
+    }
+   },
+   {
+    "kat": 4,
+    "hazir": {
+     "uar4": 0.7659,
+     "kizgin_mi_uar": 0.7981
+    },
+    "ince": {
+     "uar4": 0.7505,
+     "kizgin_mi_uar": 0.8345
+    }
+   },
+   {
+    "kat": 5,
+    "hazir": {
+     "uar4": 0.56,
+     "kizgin_mi_uar": 0.665
+    },
+    "ince": {
+     "uar4": 0.61,
+     "kizgin_mi_uar": 0.695
+    }
+   }
+  ],
+  "musteri": {
+   "n": 20,
+   "hazir_spearman_kizgin_ofke": 0.449,
+   "ince_spearman_kizgin_ofke": 0.414
+  },
+  "not": "İlk olumlu sonuç. 46 ses ve donuk alt katmanlarla 'kızgın mı?' her katta arttı: toplam 0,772 -> 0,809, TurEV 0,865 -> 0,888, çelişkili küme 0,659 -> 0,701; 4 duygu UAR TurEV'de korunuyor (0,791 -> 0,790). Sentetik müşteride Spearman 0,449 -> 0,414 (n=20, gürültülü). Model Kaggle oturumunda (/kaggle/working/ser_ek2/e2v_ince.pt); henüz uygulamaya bağlanmadı."
  }
 }

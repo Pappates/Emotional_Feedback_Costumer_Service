@@ -389,6 +389,8 @@ olarak **emotion2vec+ base** ile sürer. Çağrı kaydı olmadığından eğitim
     (4 duygu UAR 0,791 -> 0,772); 6 konuşmacı ezberleniyor. Çelişkili sentetik öfke verisi (`data/celiskili_ofke`,
     12 ses, 93 kayıt) eklemek de kazandırmadı (0,751). Hazır model korunur; bu küme hazır modelin zayıflığını gösteren
     test kümesi olarak kalır ("kızgın mı?" UAR 0,66).
+  * Üçüncü deneme, ilk olumlu sonuç: 46 ses / 920 kayıt (`data/celiskili_ofke2`) ve alt katmanları donuk eğitimle
+    "kızgın mı?" UAR 0,772 -> 0,809 (5 katın hepsinde artış), TurEV 4 duygu korunuyor (0,791 -> 0,790).
   * GPU'suz bilgisayardan çalıştırmak için Kaggle 2×T4 defteri: `egitim/s2s_kaggle.ipynb` (`--iki_gpu`, düşünür ve
     konuşucu ayrı kartlarda). Kurulum: `docs/evde_calistirma.md`. T4'te iki model de fp16 ile ilk ses 3,5 sn
     (L4'te 2,5 sn), ama konuşucu gerçek zamana yetişmediği için ses takılıyor; kayıtlı demo için uygun.
