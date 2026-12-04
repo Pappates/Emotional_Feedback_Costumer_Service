@@ -35,6 +35,20 @@ KIBAR = [
     "Peki, sizi tekrar arayacağım o zaman.",
     "Gayet iyi, hemen yapabilirseniz sevinirim.",
     "Önemli değil, bir an önce düzelsin yeter.",
+    "İyi günler, faturamla ilgili bir sorum olacaktı.",
+    "Zahmet olmazsa kaydımı bir kontrol eder misiniz?",
+    "Teşekkürler, açıklamanız için minnettarım.",
+    "Rica ederim, ben de anlayışla karşılıyorum.",
+    "Sağ olun, bekleme süresi biraz uzun oldu sadece.",
+    "Elinize sağlık, ama söz verilen tarih geçti.",
+    "Merhaba, modemimle ilgili yardım alabilir miyim?",
+    "Size zahmet, bugün içinde dönüş yapabilir misiniz?",
+    "Anladım, o zaman yarın tekrar ararım.",
+    "Tamam, sizin önerdiğiniz paketi deneyelim.",
+    "İlginiz için çok teşekkür ederim, iyi çalışmalar.",
+    "Nezaketiniz için sağ olun, ama karar vermem lazım.",
+    "Bir şey sormak istiyorum, eğer müsaitseniz.",
+    "Peki, kayıt numarasını not alıyorum, teşekkürler.",
 ]
 SERT = [
     "Bu ne biçim hizmet, üç gündür internetim yok!",
@@ -47,6 +61,20 @@ SERT = [
     "Paramı geri istiyorum, hemen!",
     "Modem yine çalışmıyor, ne yapacağım şimdi?",
     "Hep aynı bahaneleri duyuyorum!",
+    "Yeter artık, kaç kere arayacağım sizi?",
+    "Bu fatura kesinlikle yanlış, düzeltin!",
+    "Sözleşmemi hemen feshetmek istiyorum!",
+    "Teknisyen yine gelmedi, bu ne rezalet!",
+    "Bana kimse bilgi vermedi, haberim yok!",
+    "Bir saattir hattayım, ciddi misiniz?",
+    "Bu fiyat artışını kabul etmiyorum!",
+    "Müdürünüzle görüşmek istiyorum, hemen!",
+    "Kendi hatanızı benim üstüme yıkmayın!",
+    "Bir daha bu şirketle çalışmayacağım!",
+    "Hiçbir şey çözülmedi, hâlâ bekliyorum!",
+    "İnternetim her akşam kopuyor, yeter!",
+    "Verdiğiniz sözlerin hiçbiri tutulmadı!",
+    "Beni bir yerden bir yere aktarıp durmayın!",
 ]
 # Ton -> (eleven_v3 ses etiketleri, stability) ve TurEV sınıf klasörü. Deneme (04.12.2026): tek "[angry]" etiketi
 # kibar cümleyi kızgın okutmuyor (emotion2vec+ 0,01 kızgın, ses düzeyi sakin sürümle aynı); "[furious] [shouting]" +
@@ -54,6 +82,22 @@ SERT = [
 TONLAR = {"Angry": ("[furious] [shouting]", 0.0), "Calm": ("[calm] [softly]", 0.5)}
 # ElevenLabs hazır sesleri (ad, kimlik), cinsiyet karışık. Ücretsiz hesap kütüphanedeki Türkçe seslere API'den
 # erişemiyor (402); Sarah'da öfke duyulmadığı için yok (core/local.py notu).
+TR_SESLER = [   # ElevenLabs Türkçe kütüphane sesleri (ücretli pakette API'den kullanılabiliyor), 20 kadın + 20 erkek
+    ("serpil", "xGv4RuUYcpWr8bcUVHfq"), ("ladin", "fX2E2RN5ErvSbyB10f04"), ("zeynep", "NWc9YnQGIYYS3jEBQKN5"),
+    ("meltem", "MDhOyM8U7ErtyXmtPY5N"), ("kardelen", "LvFxTamtOiqhqMaPwk9Z"), ("sinem", "3RAS6p8aLYWjnDrLwCBG"),
+    ("defne", "qe9pmliafciAKKZKKhNq"), ("esra", "ZhrIHPNLdQmOQi3cbKBI"), ("duygu", "Rnbz9MZgX4nkmTzXgezp"),
+    ("oyku", "BxCViLAxox0EqpBjvqwR"), ("gizem", "YHK57o4iMmVGSTo059Sj"), ("sevim", "fM0UmX0B08tG6kSsMe7F"),
+    ("betul", "IpeGVmKa5VogRttqensM"), ("nazli", "cWMhk6QNJcc3Wl95qwmf"), ("yelda", "KQTJakrZuLnQvH2n7LwW"),
+    ("dilara", "D2dHiTSPRx6l2bhKGmyJ"), ("eda", "3gNXdVLnqjUKPR9NwCZ9"), ("gamze", "4XumGDZjxmgp3U7xXaul"),
+    ("selin", "9nu9B4zyoRSUNfwDafvh"), ("leyla", "ir8YO3t6kXwbDO3roXIT"),
+    ("atakan", "EIuJfd0NUv7GNv06zwJi"), ("onur", "MjPlN3DX3isAc0FeVzR5"), ("kirpi", "CoeHIrlMg4PqU3j5qSg8"),
+    ("bogachan", "RJsYZtf4IKkIJdJJ1QR4"), ("resul", "6lyzNsM2e0qlPBVWEbqF"), ("muhittin", "ewguNMqv2YxaWHVlNa45"),
+    ("kursad", "jWkvuvogEUriCcTFYX6n"), ("tyln", "GTWM0FcClHkSadyfGWIg"), ("oguzhan", "AcIjG3n6jNE0qOHViWPR"),
+    ("tugay", "0yPH5QBdN7W2kpLjfaL4"), ("mert", "c5tto6xUVjDFIgUHBmVF"), ("kerem", "SY5qCVBxHoskX3NQ9Avo"),
+    ("iho", "WAZGFIhJDtaFOAy9U2D7"), ("nusret", "Oc60wXTcjVT1r86ggOpI"), ("semih", "djCrLiIhRk9t9j1Zxmy4"),
+    ("ates", "ehRdXOZMh9IP3PELEBt4"), ("hasan", "0Xg6Z1iItQoKkLDA6Udl"), ("yusuf", "IkZWX4cA2ZoR9cNorfu5"),
+    ("bahadir", "0ihNFH9CLA2jdpJLovFF"), ("toprak", "hPvslIs6CFiNnzMnPBhY"),
+]
 SESLER = [
     ("charlie", "IKne3meq5aSn9XLyUdCD"), ("george", "JBFqnCBsd6RMkjVDRZzb"),
     ("adam", "pNInz6obpgDQGcFmaJgB"), ("matilda", "XrExE9yKIg1WjnnlVkGX"),
@@ -64,10 +108,10 @@ SESLER = [
 ]
 
 
-def plan(n_cumle: int) -> list[dict]:
+def plan(n_cumle: int, sesler: list | None = None) -> list[dict]:
     """Her ses n_cumle cümle okur (kibar ve sert dönüşümlü, seslere kaydırılarak), her cümleyi iki tonla."""
     isler = []
-    for si, (ad, vid) in enumerate(SESLER):
+    for si, (ad, vid) in enumerate(sesler or SESLER):
         for j in range(n_cumle):
             tur, liste = ("kibar", KIBAR) if j % 2 == 0 else ("sert", SERT)
             ci = (si * n_cumle // 2 + j // 2) % len(liste)
@@ -107,6 +151,8 @@ def main():
     ap.add_argument("--cumle", type=int, default=4, help="ses başına cümle (her biri iki tonla)")
     ap.add_argument("--butce", type=int, default=4500, help="bu çalıştırmada en fazla karakter")
     ap.add_argument("--deneme", action="store_true", help="yalnızca ilk iki ses, birer cümle (ton kontrolü)")
+    ap.add_argument("--genis", action="store_true", help="40 Türkçe kütüphane sesi + öfkeyi iyi veren 6 hazır ses")
+    ap.add_argument("--is", dest="isci", type=int, default=1, help="aynı anda istek sayısı")
     a = ap.parse_args()
     from core import config  # noqa: F401  (.env'i ortam değişkenlerine yükler; local'den önce gelmeli)
     from core import local
@@ -115,7 +161,8 @@ def main():
     out = Path(a.klasor)
     for s in TONLAR:
         (out / s).mkdir(parents=True, exist_ok=True)
-    isler = plan(a.cumle)
+    hazir_iyi = {"adam", "harry", "lily", "charlie", "callum", "laura"}   # ilk denemede öfke belirgin
+    isler = plan(a.cumle, TR_SESLER + [s for s in SESLER if s[0] in hazir_iyi] if a.genis else None)
     if a.deneme:
         ilk = {SESLER[0][0]: [], SESLER[2][0]: []}   # iki sesin ilk cümlesi, iki tonla
         for i in isler:
@@ -128,19 +175,32 @@ def main():
     harcanan = 0
     meta_yol = out / "meta.jsonl"
     var = {json.loads(l)["dosya"] for l in open(meta_yol, encoding="utf-8")} if meta_yol.exists() else set()
-    with open(meta_yol, "a", encoding="utf-8") as meta:
-        for i in yeni:
-            if harcanan + len(i["metin"]) > a.butce:
-                print(f"Bütçe doldu ({harcanan} karakter), duruyorum", flush=True)
-                break
-            wav = seslendir(local.ELEVEN_KEY, i["metin"], i["etiket"], i["stability"], i["ses_id"])
+    secili, toplam = [], 0
+    for i in yeni:   # bütçe: etiketler de krediye sayılır
+        n = len(i["etiket"]) + 1 + len(i["metin"])
+        if toplam + n > a.butce:
+            print(f"Bütçe sınırı: {len(secili)} kayıt", flush=True)
+            break
+        secili.append(i)
+        toplam += n
+    from concurrent.futures import ThreadPoolExecutor
+
+    def uret(i):
+        return i, seslendir(local.ELEVEN_KEY, i["metin"], i["etiket"], i["stability"], i["ses_id"])
+
+    hata = 0
+    with open(meta_yol, "a", encoding="utf-8") as meta, ThreadPoolExecutor(a.isci) as ex:
+        for k, (i, wav) in enumerate(ex.map(uret, secili), 1):
             if not wav:
-                print("ElevenLabs seslendiremedi, duruyorum", flush=True)
-                break
+                hata += 1
+                continue
             (out / i["dosya"]).write_bytes(wav)
-            harcanan += len(i["metin"])
+            harcanan += len(i["etiket"]) + 1 + len(i["metin"])
             if i["dosya"] not in var:
                 meta.write(json.dumps(i, ensure_ascii=False) + "\n")
+            if k % 50 == 0:
+                print(f"  {k}/{len(secili)}", flush=True)
+    print(f"Hatalı: {hata}", flush=True)
     print(f"Bitti: {harcanan} karakter harcandı", flush=True)
 
 

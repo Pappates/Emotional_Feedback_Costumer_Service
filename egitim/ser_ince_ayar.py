@@ -73,6 +73,15 @@ class E2V:
         self.idx = torch.tensor([labels.index(e) for e in E2V_ETIKET], device=DEV)
         self.ilk = copy.deepcopy(self.m.state_dict())
 
+    dondur = 0   # --dondur: ilk N transformer bloğu ve tüm ses kodlayıcı (modality_encoders) donar
+
+    def donuk(self, ad: str) -> bool:
+        if "local_encoder" in ad:   # ham sesten öznitelik çıkaran evrişim katmanları her zaman donuk
+            return True
+        if self.dondur and ad.startswith("modality_encoders."):
+            return True
+        return any(ad.startswith(f"blocks.{i}.") for i in range(self.dondur))
+
     def sifirla(self):
         self.m.load_state_dict(self.ilk)
 
@@ -107,7 +116,7 @@ class E2V:
         torch.manual_seed(seed)
         rng = random.Random(seed)
         for n, p in self.m.named_parameters():
-            p.requires_grad = "local_encoder" not in n
+            p.requires_grad = not self.donuk(n)
         opt = torch.optim.AdamW([p for p in self.m.parameters() if p.requires_grad], lr=lr, weight_decay=0.01)
         adim = max(1, epoch * ((len(waves) + bs - 1) // bs))
         isinma = max(1, adim // 10)   # %10 doğrusal ısınma, sonra doğrusal azalma
@@ -167,6 +176,7 @@ def main():
     ap.add_argument("--lr", type=float, default=2e-5)
     ap.add_argument("--bs", type=int, default=8)
     ap.add_argument("--kirp", type=float, default=6.0, help="eğitimde kayıt başına en fazla saniye")
+    ap.add_argument("--dondur", type=int, default=0, help="ilk N transformer bloğunu (8'den) ve ses kodlayıcıyı dondur")
     ap.add_argument("--adet", type=int, default=0, help="hızlı deneme: sınıf başına en fazla kayıt (0 = hepsi)")
     a = ap.parse_args()
     out = Path(a.cikti)
@@ -190,9 +200,13 @@ def main():
     print(f"cihaz {DEV}", flush=True)
     waves = [load16(f) for f in files]
     model = E2V()
+    model.dondur = a.dondur
+    egitilen = sum(p.numel() for n, p in model.m.named_parameters() if not model.donuk(n))
+    print(f"eğitilen parametre: {egitilen / 1e6:.1f}M / {sum(p.numel() for p in model.m.parameters()) / 1e6:.1f}M",
+          flush=True)
 
     sonuc = {"tarih": time.strftime("%Y-%m-%d"), "cihaz": DEV if DEV == "cpu" else torch.cuda.get_device_name(0),
-             "ayar": {k: getattr(a, k) for k in ("kat", "epoch", "lr", "bs", "kirp", "adet", "ek")}, "katlar": []}
+             "ayar": {k: getattr(a, k) for k in ("kat", "epoch", "lr", "bs", "kirp", "adet", "ek", "dondur")}, "katlar": []}
     P0, P1, Y, K = [], [], [], []
     for k, test_spk in enumerate(katlar(spk, a.kat)):
         te = np.isin(spk, test_spk)
