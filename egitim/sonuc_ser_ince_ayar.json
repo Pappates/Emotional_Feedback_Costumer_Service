@@ -1,0 +1,95 @@
+{
+ "tarih": "2026-12-04",
+ "cihaz": "Tesla T4 (Colab)",
+ "veri": "TurEV-DB, 1735 kayıt, 6 konuşmacı",
+ "ayar": {
+  "kat": 5,
+  "epoch": 4,
+  "lr": 2e-05,
+  "bs": 8,
+  "kirp_sn": 6,
+  "donuk": "local_encoder (evrişim)"
+ },
+ "hazir": {
+  "uar4": 0.791,
+  "kizgin_mi_uar": 0.8651
+ },
+ "ince": {
+  "uar4": 0.7715,
+  "kizgin_mi_uar": 0.861
+ },
+ "katlar": [
+  {
+   "test": [
+    "6783",
+    "1984"
+   ],
+   "hazir": {
+    "uar4": 0.7957,
+    "kizgin_mi_uar": 0.8618
+   },
+   "ince": {
+    "uar4": 0.8125,
+    "kizgin_mi_uar": 0.8882
+   }
+  },
+  {
+   "test": [
+    "1358"
+   ],
+   "hazir": {
+    "uar4": 0.8262,
+    "kizgin_mi_uar": 0.9614
+   },
+   "ince": {
+    "uar4": 0.7043,
+    "kizgin_mi_uar": 0.9268
+   }
+  },
+  {
+   "test": [
+    "1234"
+   ],
+   "hazir": {
+    "uar4": 0.7866,
+    "kizgin_mi_uar": 0.7805
+   },
+   "ince": {
+    "uar4": 0.7591,
+    "kizgin_mi_uar": 0.6626
+   }
+  },
+  {
+   "test": [
+    "1157"
+   ],
+   "hazir": {
+    "uar4": 0.8633,
+    "kizgin_mi_uar": 0.8701
+   },
+   "ince": {
+    "uar4": 0.9802,
+    "kizgin_mi_uar": 0.987
+   }
+  },
+  {
+   "test": [
+    "7895"
+   ],
+   "hazir": {
+    "uar4": 0.7064,
+    "kizgin_mi_uar": 0.8614
+   },
+   "ince": {
+    "uar4": 0.6641,
+    "kizgin_mi_uar": 0.829
+   }
+  }
+ ],
+ "musteri": {
+  "n": 20,
+  "hazir_spearman_kizgin_ofke": 0.449,
+  "ince_spearman_kizgin_ofke": 0.424
+ },
+ "not": "Yalnız TurEV ile tam ince ayar kazandırmadı: konuşmacı-dışarıda 4 duygu UAR 0,791 -> 0,772, kızgın mı 0,865 -> 0,861; sentetik müşteride 0,449 -> 0,424. Eğitim kaybı 0,08'e iniyor (5 konuşmacıya ezber); katlar arası fark büyük (bir konuşmacıda +0,12, ikisinde -0,03/-0,12). Sonuç: hazır model korunur; kazanç için daha çok konuşmacı ve çağrı merkezine benzer (sentetik çelişkili öfke) veri gerekir. Model: Drive DuyguAvcisi/ser_ince_ayar/e2v_ince.pt (kullanılmıyor)."
+}

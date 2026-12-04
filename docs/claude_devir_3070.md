@@ -132,7 +132,7 @@ bu ciddi yavaşlatır; demo için anlamlı olmayabilir.
 
 ---
 
-## 4. Asıl ince ayar (henüz başlanmadı)
+## 4. Asıl ince ayar
 
 Aşama 1'deki karar: **ince ayar emotion2vec+ base ile yapılacak** (README, "Omurga seçimi"). TR-Omni'ye ince
 ayar şimdilik gerekmiyor; öfke notu yaklaşımı çalışıyor.
@@ -142,7 +142,11 @@ ayar şimdilik gerekmiyor; öfke notu yaklaşımı çalışıyor.
   müşteri sesleri, varsa `/etiket` sayfasından insan etiketleri.
 * Doğrulama konuşmacı-dışarıda (test konuşmacısı eğitimde yok). Bugünkü çıta: TurEV 4 duygu UAR 0,775,
   "kızgın mı?" UAR 0,875.
-* Eğitim betiği (`egitim/ser_ince_ayar.py`) henüz yazılmadı; kullanıcı TR-Omni'nin 3070 denemesini öne aldı.
+* **İlk deneme (04.12.2026, Colab T4, `egitim/ser_ince_ayar.py` + `.ipynb`):** yalnız TurEV ile tam ince ayar
+  kazandırmadı. Konuşmacı-dışarıda 4 duygu UAR 0,791 -> 0,772, "kızgın mı?" 0,865 -> 0,861; sentetik müşteride
+  kızgın olasılığı ~ öfke Spearman 0,449 -> 0,424. Eğitim kaybı 0,08'e iniyor: 5 konuşmacıyı ezberliyor. Hazır model
+  korunur. Sıradaki: ElevenLabs ile çelişkili öfke verisi (kibar söz + kızgın ton, sert söz + sakin ton) üretip
+  TurEV'e eklemek; daha az epoch / katman dondurma. Sayılar: `egitim/sonuc_ser_ince_ayar.json`.
 * Şirket Jupyter sunucusu internete kapalı: gerçek veriyle eğitim ileride orada, çevrim dışı paketle (kod + ~360
   MB model + `.whl` dosyaları, Jupyter Upload ile) yapılır.
 
