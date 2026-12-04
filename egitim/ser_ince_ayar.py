@@ -160,6 +160,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--turev", required=True, help='TurEV "Sound Source" klasörü (sınıf alt klasörleri)')
     ap.add_argument("--cikti", required=True)
+    ap.add_argument("--ek", nargs="*", default=[], help="TurEV düzeninde ek veri klasörleri (ör. data/celiskili_ofke)")
     ap.add_argument("--musteri", help="sentetik müşteri sesleri + sonuc.jsonl (ör. demo/omni_demo/musteri)")
     ap.add_argument("--kat", type=int, default=5)
     ap.add_argument("--epoch", type=int, default=4)
@@ -175,14 +176,24 @@ def main():
     if a.adet:
         sec = [i for c in range(4) for i in np.flatnonzero(y == c)[:a.adet]]
         files, y, spk = [files[i] for i in sec], y[sec], spk[sec]
-    print(f"TurEV: {len(files)} kayıt, {len(set(spk))} konuşmacı, sınıflar {np.bincount(y, minlength=4).tolist()}, "
-          f"cihaz {DEV}", flush=True)
+    kaynak = np.array(["turev"] * len(files), dtype=object)
+    for d in a.ek:   # ek veri: konuşmacı kimliği kaynak adıyla öneklenir, katlara TurEV konuşmacıları gibi dağılır
+        f2, y2, s2 = turev(d)
+        ad = Path(d).name
+        files, y = files + f2, np.concatenate([y, y2])
+        spk = np.concatenate([spk, np.array([f"{ad}:{v}" for v in s2])])
+        kaynak = np.concatenate([kaynak, np.array([ad] * len(f2), dtype=object)])
+    for ad in dict.fromkeys(kaynak):
+        m = kaynak == ad
+        print(f"{ad}: {m.sum()} kayıt, {len(set(spk[m]))} konuşmacı, sınıflar {np.bincount(y[m], minlength=4).tolist()}",
+              flush=True)
+    print(f"cihaz {DEV}", flush=True)
     waves = [load16(f) for f in files]
     model = E2V()
 
     sonuc = {"tarih": time.strftime("%Y-%m-%d"), "cihaz": DEV if DEV == "cpu" else torch.cuda.get_device_name(0),
-             "ayar": {k: getattr(a, k) for k in ("kat", "epoch", "lr", "bs", "kirp", "adet")}, "katlar": []}
-    P0, P1, Y = [], [], []
+             "ayar": {k: getattr(a, k) for k in ("kat", "epoch", "lr", "bs", "kirp", "adet", "ek")}, "katlar": []}
+    P0, P1, Y, K = [], [], [], []
     for k, test_spk in enumerate(katlar(spk, a.kat)):
         te = np.isin(spk, test_spk)
         tr = ~te
@@ -194,14 +205,20 @@ def main():
         r = {"test_konusmaci": test_spk.tolist(), "n_test": int(te.sum()), "hazir": olc(p0, y[te]),
              "ince": olc(p1, y[te]), "sure_sn": round(time.time() - t0)}
         sonuc["katlar"].append(r)
-        P0.append(p0), P1.append(p1), Y.append(y[te])
+        P0.append(p0), P1.append(p1), Y.append(y[te]), K.append(kaynak[te])
         print(f"kat {k + 1}: test {r['test_konusmaci']} hazır {r['hazir']} -> ince {r['ince']} ({r['sure_sn']} sn)",
               flush=True)
-    Y = np.concatenate(Y)
-    sonuc["hazir"], sonuc["ince"] = olc(np.concatenate(P0), Y), olc(np.concatenate(P1), Y)
+    Y, K, P0, P1 = np.concatenate(Y), np.concatenate(K), np.concatenate(P0), np.concatenate(P1)
+    sonuc["hazir"], sonuc["ince"] = olc(P0, Y), olc(P1, Y)
     print(f"Konuşmacı-dışarıda toplam: hazır {sonuc['hazir']} -> ince ayarlı {sonuc['ince']}", flush=True)
+    if a.ek:   # kaynak bazında; ek veride yalnız Angry/Calm olabilir, asıl ölçüt "kızgın mı?"
+        sonuc["kaynak"] = {}
+        for ad in dict.fromkeys(K):
+            m = K == ad
+            sonuc["kaynak"][ad] = {"n": int(m.sum()), "hazir": olc(P0[m], Y[m]), "ince": olc(P1[m], Y[m])}
+            print(f"  {ad}: hazır {sonuc['kaynak'][ad]['hazir']} -> ince {sonuc['kaynak'][ad]['ince']}", flush=True)
 
-    print("Son model: tüm TurEV ile eğitiliyor", flush=True)
+    print("Son model: tüm veriyle eğitiliyor", flush=True)
     musteri = []
     if a.musteri:
         musteri = [json.loads(l) for l in open(Path(a.musteri) / "sonuc.jsonl", encoding="utf-8")]
