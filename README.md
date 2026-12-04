@@ -391,6 +391,9 @@ olarak **emotion2vec+ base** ile sürer. Çağrı kaydı olmadığından eğitim
     test kümesi olarak kalır ("kızgın mı?" UAR 0,66).
   * Üçüncü deneme, ilk olumlu sonuç: 46 ses / 920 kayıt (`data/celiskili_ofke2`) ve alt katmanları donuk eğitimle
     "kızgın mı?" UAR 0,772 -> 0,809 (5 katın hepsinde artış), TurEV 4 duygu korunuyor (0,791 -> 0,790).
+  * Uygulamada kullanım: `data/modeller/e2v_ince.pt` varsa lokal mod ses duygu modeli olarak ince ayarlı ağırlıkları
+    yükler (rapordaki model adı "(ince ayarlı)"). Dosya git'te yok (~375 MB); Kaggle/Colab çıktısından indirilir.
+    Hazır modele dönmek için `.env`: `LOKAL_SES_DUYGU_AGIRLIK=` (boş).
   * GPU'suz bilgisayardan çalıştırmak için Kaggle 2×T4 defteri: `egitim/s2s_kaggle.ipynb` (`--iki_gpu`, düşünür ve
     konuşucu ayrı kartlarda). Kurulum: `docs/evde_calistirma.md`. T4'te iki model de fp16 ile ilk ses 3,5 sn
     (L4'te 2,5 sn), ama konuşucu gerçek zamana yetişmediği için ses takılıyor; kayıtlı demo için uygun.

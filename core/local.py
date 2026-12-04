@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 import wave
+from pathlib import Path
 
 import numpy as np
 from pydantic import BaseModel
@@ -49,6 +50,12 @@ WHISPER_MODEL = os.getenv("LOKAL_WHISPER", "small")
 REPEAT_PENALTY = float(os.getenv("LOKAL_TEKRAR_CEZASI", "1.0"))
 TEMP_SCALE = float(os.getenv("LOKAL_SICAKLIK_CARPANI", "0.7"))
 SER_MODEL = os.getenv("LOKAL_SES_DUYGU", "emotion2vec/emotion2vec_plus_base")
+# İnce ayarlı emotion2vec+ ağırlıkları (egitim/ser_ince_ayar.py çıktısı, git'te yok). Dosya varsa hazır modelin yerine
+# yüklenir. 04.12.2026 modeli (TurEV + 46 sesli çelişkili öfke verisi, alt katmanlar donuk): "kızgın mı?" UAR
+# 0,772 -> 0,809, TurEV 4 duygu korunuyor. Hazır modele dönmek için .env'de LOKAL_SES_DUYGU_AGIRLIK= (boş).
+SER_WEIGHTS = os.getenv("LOKAL_SES_DUYGU_AGIRLIK", str(Path(__file__).resolve().parents[1] / "data" / "modeller"
+                                                       / "e2v_ince.pt")).strip()
+SER_TUNED = False
 SER_FALLBACK = "superb/wav2vec2-base-superb-er"
 TEXT_MODEL = os.getenv("LOKAL_METIN_DUYGU", "savasy/bert-base-turkish-sentiment-cased")
 # Türkçe Piper sesleri (hepsi CPU'da cümle başına ~0,15 sn). Önceden tek ses (dfki) farklı perdelere kaydırılarak
@@ -421,6 +428,13 @@ def _load_ser():
             # "Warning, miss key in ckpt" satırları zararsız (yalnızca ön eğitimde kullanılan çözücü katmanları)
             with contextlib.redirect_stdout(io.StringIO()):
                 m = AutoModel(model=SER_MODEL, hub="hf", disable_update=True, device="cpu", log_level="ERROR")
+            if SER_WEIGHTS and os.path.exists(SER_WEIGHTS):
+                global SER_TUNED
+                import torch
+                m.model.load_state_dict(torch.load(SER_WEIGHTS, map_location="cpu"))
+                m.model.eval()
+                SER_TUNED = True
+                print(f"[lokal] ses duygu: ince ayarlı ağırlıklar yüklendi ({SER_WEIGHTS})", flush=True)
 
             logging.getLogger().setLevel(logging.WARNING)
             logging.disable(logging.NOTSET)
@@ -447,7 +461,7 @@ def speech_emotion(wav_bytes: bytes) -> dict:
     v = sum(SER_MAP[k][0] * p for k, p in probs.items() if k in SER_MAP) / tot
     a = sum(SER_MAP[k][1] * p for k, p in probs.items() if k in SER_MAP) / tot
     return {"olasiliklar": {k: round(p, 3) for k, p in probs.items()}, "valens": round(v, 3), "uyarilma": round(a, 3),
-            "model": SER_MODEL}
+            "model": SER_MODEL + (" (ince ayarlı)" if SER_TUNED else "")}
 
 
 # ============================================================ metinden duygu, churn, konu
