@@ -1,95 +1,225 @@
 {
- "tarih": "2026-12-04",
- "cihaz": "Tesla T4 (Colab)",
- "veri": "TurEV-DB, 1735 kayıt, 6 konuşmacı",
- "ayar": {
-  "kat": 5,
-  "epoch": 4,
-  "lr": 2e-05,
-  "bs": 8,
-  "kirp_sn": 6,
-  "donuk": "local_encoder (evrişim)"
- },
- "hazir": {
-  "uar4": 0.791,
-  "kizgin_mi_uar": 0.8651
- },
- "ince": {
-  "uar4": 0.7715,
-  "kizgin_mi_uar": 0.861
- },
- "katlar": [
-  {
-   "test": [
-    "6783",
-    "1984"
-   ],
-   "hazir": {
-    "uar4": 0.7957,
-    "kizgin_mi_uar": 0.8618
+ "yalniz_turev": {
+  "tarih": "2026-12-04",
+  "cihaz": "Tesla T4 (Colab)",
+  "veri": "TurEV-DB, 1735 kayıt, 6 konuşmacı",
+  "ayar": {
+   "kat": 5,
+   "epoch": 4,
+   "lr": 2e-05,
+   "bs": 8,
+   "kirp_sn": 6,
+   "donuk": "local_encoder (evrişim)"
+  },
+  "hazir": {
+   "uar4": 0.791,
+   "kizgin_mi_uar": 0.8651
+  },
+  "ince": {
+   "uar4": 0.7715,
+   "kizgin_mi_uar": 0.861
+  },
+  "katlar": [
+   {
+    "test": [
+     "6783",
+     "1984"
+    ],
+    "hazir": {
+     "uar4": 0.7957,
+     "kizgin_mi_uar": 0.8618
+    },
+    "ince": {
+     "uar4": 0.8125,
+     "kizgin_mi_uar": 0.8882
+    }
    },
-   "ince": {
-    "uar4": 0.8125,
-    "kizgin_mi_uar": 0.8882
+   {
+    "test": [
+     "1358"
+    ],
+    "hazir": {
+     "uar4": 0.8262,
+     "kizgin_mi_uar": 0.9614
+    },
+    "ince": {
+     "uar4": 0.7043,
+     "kizgin_mi_uar": 0.9268
+    }
+   },
+   {
+    "test": [
+     "1234"
+    ],
+    "hazir": {
+     "uar4": 0.7866,
+     "kizgin_mi_uar": 0.7805
+    },
+    "ince": {
+     "uar4": 0.7591,
+     "kizgin_mi_uar": 0.6626
+    }
+   },
+   {
+    "test": [
+     "1157"
+    ],
+    "hazir": {
+     "uar4": 0.8633,
+     "kizgin_mi_uar": 0.8701
+    },
+    "ince": {
+     "uar4": 0.9802,
+     "kizgin_mi_uar": 0.987
+    }
+   },
+   {
+    "test": [
+     "7895"
+    ],
+    "hazir": {
+     "uar4": 0.7064,
+     "kizgin_mi_uar": 0.8614
+    },
+    "ince": {
+     "uar4": 0.6641,
+     "kizgin_mi_uar": 0.829
+    }
+   }
+  ],
+  "musteri": {
+   "n": 20,
+   "hazir_spearman_kizgin_ofke": 0.449,
+   "ince_spearman_kizgin_ofke": 0.424
+  },
+  "not": "Yalnız TurEV ile tam ince ayar kazandırmadı: konuşmacı-dışarıda 4 duygu UAR 0,791 -> 0,772, kızgın mı 0,865 -> 0,861; sentetik müşteride 0,449 -> 0,424. Eğitim kaybı 0,08'e iniyor (5 konuşmacıya ezber); katlar arası fark büyük (bir konuşmacıda +0,12, ikisinde -0,03/-0,12). Sonuç: hazır model korunur; kazanç için daha çok konuşmacı ve çağrı merkezine benzer (sentetik çelişkili öfke) veri gerekir. Model: Drive DuyguAvcisi/ser_ince_ayar/e2v_ince.pt (kullanılmıyor)."
+ },
+ "turev_celiskili": {
+  "tarih": "2026-12-04",
+  "cihaz": "Tesla T4 (Colab)",
+  "veri": "TurEV-DB (1735 kayıt, 6 konuşmacı) + data/celiskili_ofke (93 kayıt, 12 ElevenLabs sesi, Angry/Calm)",
+  "ayar": {
+   "kat": 5,
+   "epoch": 4,
+   "lr": 2e-05,
+   "bs": 8,
+   "kirp_sn": 6
+  },
+  "hazir": {
+   "uar4": 0.7867,
+   "kizgin_mi_uar": 0.8484
+  },
+  "ince": {
+   "uar4": 0.7437,
+   "kizgin_mi_uar": 0.8289
+  },
+  "kaynak": {
+   "turev": {
+    "hazir": {
+     "uar4": 0.791,
+     "kizgin_mi_uar": 0.8651
+    },
+    "ince": {
+     "uar4": 0.7506,
+     "kizgin_mi_uar": 0.8475
+    }
+   },
+   "celiskili_ofke": {
+    "hazir": {
+     "uar4": 0.6152,
+     "kizgin_mi_uar": 0.6586
+    },
+    "ince": {
+     "uar4": 0.6036,
+     "kizgin_mi_uar": 0.6036
+    }
    }
   },
-  {
-   "test": [
-    "1358"
-   ],
-   "hazir": {
-    "uar4": 0.8262,
-    "kizgin_mi_uar": 0.9614
+  "katlar": [
+   {
+    "test": [
+     "callum",
+     "laura",
+     "harry",
+     "1234"
+    ],
+    "hazir": {
+     "uar4": 0.7951,
+     "kizgin_mi_uar": 0.7845
+    },
+    "ince": {
+     "uar4": 0.7542,
+     "kizgin_mi_uar": 0.6789
+    }
    },
-   "ince": {
-    "uar4": 0.7043,
-    "kizgin_mi_uar": 0.9268
+   {
+    "test": [
+     "bill",
+     "brian",
+     "adam",
+     "george"
+    ],
+    "hazir": {
+     "uar4": 0.5,
+     "kizgin_mi_uar": 0.5625
+    },
+    "ince": {
+     "uar4": 0.5,
+     "kizgin_mi_uar": 0.5
+    }
+   },
+   {
+    "test": [
+     "1157",
+     "1984",
+     "alice",
+     "charlie"
+    ],
+    "hazir": {
+     "uar4": 0.7955,
+     "kizgin_mi_uar": 0.871
+    },
+    "ince": {
+     "uar4": 0.8545,
+     "kizgin_mi_uar": 0.9188
+    }
+   },
+   {
+    "test": [
+     "lily",
+     "7895",
+     "bella"
+    ],
+    "hazir": {
+     "uar4": 0.7085,
+     "kizgin_mi_uar": 0.8476
+    },
+    "ince": {
+     "uar4": 0.6595,
+     "kizgin_mi_uar": 0.82
+    }
+   },
+   {
+    "test": [
+     "1358",
+     "matilda",
+     "6783"
+    ],
+    "hazir": {
+     "uar4": 0.8148,
+     "kizgin_mi_uar": 0.8857
+    },
+    "ince": {
+     "uar4": 0.7109,
+     "kizgin_mi_uar": 0.8652
+    }
    }
+  ],
+  "musteri": {
+   "n": 20,
+   "hazir_spearman_kizgin_ofke": 0.449,
+   "ince_spearman_kizgin_ofke": 0.344
   },
-  {
-   "test": [
-    "1234"
-   ],
-   "hazir": {
-    "uar4": 0.7866,
-    "kizgin_mi_uar": 0.7805
-   },
-   "ince": {
-    "uar4": 0.7591,
-    "kizgin_mi_uar": 0.6626
-   }
-  },
-  {
-   "test": [
-    "1157"
-   ],
-   "hazir": {
-    "uar4": 0.8633,
-    "kizgin_mi_uar": 0.8701
-   },
-   "ince": {
-    "uar4": 0.9802,
-    "kizgin_mi_uar": 0.987
-   }
-  },
-  {
-   "test": [
-    "7895"
-   ],
-   "hazir": {
-    "uar4": 0.7064,
-    "kizgin_mi_uar": 0.8614
-   },
-   "ince": {
-    "uar4": 0.6641,
-    "kizgin_mi_uar": 0.829
-   }
-  }
- ],
- "musteri": {
-  "n": 20,
-  "hazir_spearman_kizgin_ofke": 0.449,
-  "ince_spearman_kizgin_ofke": 0.424
- },
- "not": "Yalnız TurEV ile tam ince ayar kazandırmadı: konuşmacı-dışarıda 4 duygu UAR 0,791 -> 0,772, kızgın mı 0,865 -> 0,861; sentetik müşteride 0,449 -> 0,424. Eğitim kaybı 0,08'e iniyor (5 konuşmacıya ezber); katlar arası fark büyük (bir konuşmacıda +0,12, ikisinde -0,03/-0,12). Sonuç: hazır model korunur; kazanç için daha çok konuşmacı ve çağrı merkezine benzer (sentetik çelişkili öfke) veri gerekir. Model: Drive DuyguAvcisi/ser_ince_ayar/e2v_ince.pt (kullanılmıyor)."
+  "not": "Çelişkili veri eklemek de kazandırmadı; TurEV'de 0,791 -> 0,751, çelişkili kümede kızgın mı 0,659 -> 0,604, sentetik müşteride 0,449 -> 0,344. 93 kayıt 1735'in yanında az; model yine ezberliyor. Hazır model korunur. Çelişkili küme, hazır modelin zayıflığını gösteren bir test kümesi olarak değerli: kızgın mı UAR 0,66."
+ }
 }

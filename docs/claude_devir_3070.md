@@ -147,6 +147,12 @@ ayar şimdilik gerekmiyor; öfke notu yaklaşımı çalışıyor.
   kızgın olasılığı ~ öfke Spearman 0,449 -> 0,424. Eğitim kaybı 0,08'e iniyor: 5 konuşmacıyı ezberliyor. Hazır model
   korunur. Sıradaki: ElevenLabs ile çelişkili öfke verisi (kibar söz + kızgın ton, sert söz + sakin ton) üretip
   TurEV'e eklemek; daha az epoch / katman dondurma. Sayılar: `egitim/sonuc_ser_ince_ayar.json`.
+* **İkinci deneme (aynı gün):** `egitim/celiskili_ofke_ses.py` ile 12 ElevenLabs hazır sesinden 93 kayıt (aynı cümle
+  kızgın ve sakin tonla; ücretsiz kota bitti). Tek "[angry]" etiketi kibar cümleyi kızgın okutmuyor; "[furious]
+  [shouting]" + stability 0 gerekiyor. Hazır emotion2vec+ bu kümede "kızgın mı?" UAR yalnızca 0,66 (bazı seslerde
+  kızgın sürüm belirgin daha yüksek/tiz olduğu hâlde 0 kızgın). TurEV + bu küme ile ince ayar yine kazandırmadı:
+  TurEV 0,791 -> 0,751, çelişkili küme 0,659 -> 0,604, sentetik müşteri 0,449 -> 0,344. Sonuç: tam ince ayar şu veriyle
+  doğru kaldıraç değil; hazır model kalır. Çelişkili küme test kümesi olarak tutulur.
 * Şirket Jupyter sunucusu internete kapalı: gerçek veriyle eğitim ileride orada, çevrim dışı paketle (kod + ~360
   MB model + `.whl` dosyaları, Jupyter Upload ile) yapılır.
 

@@ -386,8 +386,9 @@ olarak **emotion2vec+ base** ile sürer. Çağrı kaydı olmadığından eğitim
     düşünür sonra konuşucu. Müşteri sustuktan sonra ilk ses 2,53 sn (en çok 2,96), takılma yok, empati %55
     (bazı kızgın cümleler kaçırılıyor). Sesler ve sayfa: `demo/omni_demo/demo.html`.
   * emotion2vec+ ince ayarı, ilk deneme (04.12.2026, `egitim/ser_ince_ayar.ipynb`): yalnız TurEV ile kazanç yok
-    (4 duygu UAR 0,791 -> 0,772); 6 konuşmacı ezberleniyor. Hazır model korunur; çelişkili sentetik öfke verisi
-    sıradaki adım.
+    (4 duygu UAR 0,791 -> 0,772); 6 konuşmacı ezberleniyor. Çelişkili sentetik öfke verisi (`data/celiskili_ofke`,
+    12 ses, 93 kayıt) eklemek de kazandırmadı (0,751). Hazır model korunur; bu küme hazır modelin zayıflığını gösteren
+    test kümesi olarak kalır ("kızgın mı?" UAR 0,66).
   * GPU'suz bilgisayardan çalıştırmak için Kaggle 2×T4 defteri: `egitim/s2s_kaggle.ipynb` (`--iki_gpu`, düşünür ve
     konuşucu ayrı kartlarda). Kurulum: `docs/evde_calistirma.md`. T4'te iki model de fp16 ile ilk ses 3,5 sn
     (L4'te 2,5 sn), ama konuşucu gerçek zamana yetişmediği için ses takılıyor; kayıtlı demo için uygun.
