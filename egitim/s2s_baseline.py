@@ -170,6 +170,8 @@ def turev_sample(src: str, per_class: int) -> list[tuple[str, int, str]]:
 
 
 _E2V = None
+E2V_AGIRLIK = ""   # --e2v_agirlik: ince ayarlı emotion2vec+ ağırlık dosyası (ör. data/modeller/e2v_ince.pt)
+E2V_FOUR = ("angry", "neutral", "happy", "sad")
 
 
 def e2v(x: np.ndarray) -> dict[str, float]:
@@ -177,8 +179,18 @@ def e2v(x: np.ndarray) -> dict[str, float]:
     if _E2V is None:
         from funasr import AutoModel
         _E2V = AutoModel(model="emotion2vec/emotion2vec_plus_base", hub="hf", disable_update=True)
+        if E2V_AGIRLIK and os.path.exists(E2V_AGIRLIK):
+            import torch
+            _E2V.model.load_state_dict(torch.load(E2V_AGIRLIK, map_location="cpu"))
+            _E2V.model.eval()
+            print(f"e2v ince ayarlı ağırlıklar yüklendi: {E2V_AGIRLIK}", flush=True)
     r = _E2V.generate(x, granularity="utterance", extract_embedding=False, disable_pbar=True)[0]
-    return {l.split("/")[-1].lower(): float(s) for l, s in zip(r["labels"], r["scores"])}
+    raw = {l.split("/")[-1].lower(): float(s) for l, s in zip(r["labels"], r["scores"])}
+    if E2V_AGIRLIK and os.path.exists(E2V_AGIRLIK):
+        # İnce ayar 4 sınıf üzerinde (angry/neutral/happy/sad) yapıldı; eğitilmeyen 5 sınıfın kayan logitlerini dışla
+        tot = sum(raw.get(k, 0.0) for k in E2V_FOUR) or 1.0
+        return {k: raw.get(k, 0.0) / tot for k in E2V_FOUR}
+    return raw
 
 
 def e2v_class(scores: dict[str, float]) -> int:
@@ -457,22 +469,39 @@ def sirali(o, audio: np.ndarray, text: str | None, timesteps: int, sesler: list 
 
 
 def ofke_notu(x16: np.ndarray) -> dict:
-    """Uygulamadaki öfke hesabı (core/psych.anger_score): Whisper dökümünden metin ipuçları, emotion2vec+ olasılıkları
-    ses kapısı. Metin duygu modeli Colab'da yok; valens 0 alınır, yalnızca ipuçları sayılır. Not core/call.py
-    _psych_hint biçiminde (tek tur: yön "aynı") + kısa cevap talimatı."""
-    from core.psych import anger_score
+    """Uygulamadaki öfke hesabı (core/psych.assess + core/psych.anger_score): Whisper dökümünden psikolojik
+    değerlendirme (talep, suç yükleme, churn ipuçları) ve emotion2vec+ ses kapısı birlikte kullanılır.
+    Not core/call.py _psych_hint ('neden' varyantı) biçiminde + kısa cevap talimatı."""
+    from core import local
+    from core.psych import anger_score, assess
     t0 = time.time()
     dokum = asr(x16)
     t1 = time.time()
     sc = e2v(x16)
     t2 = time.time()
-    of = anger_score({"transkript": dokum, "lokal_ayrinti": {"valens_metin": 0.0, "ses_modeli": {"olasiliklar": sc}}})
+    # Ses modelinden kaba valens ve uyarılma (psych.assess için; milisaniyeler sürer, ekstra model gerektirmez)
+    tot = sum(p for k, p in sc.items() if k in local.SER_MAP) or 1.0
+    v_ses = sum(local.SER_MAP[k][0] * p for k, p in sc.items() if k in local.SER_MAP) / tot
+    a_ses = sum(local.SER_MAP[k][1] * p for k, p in sc.items() if k in local.SER_MAP) / tot
+    cues = local.text_cues(dokum)
+    v_metin = max(-1.0, min(1.0, 0.08 * len(cues["olumlu"]) - 0.15 * len(cues["olumsuz"]) - (0.5 if cues["churn_ifadeleri"] else 0.0)))
+    v = 0.7 * v_metin + 0.3 * v_ses
+    ps = assess(dokum, v, a_ses)
+    an = {
+        "transkript": dokum, "valens": v, "uyarilma": a_ses,
+        "churn_riski": 0.85 if cues["churn_ifadeleri"] else 0.0,
+        "psikoloji": ps,
+        "lokal_ayrinti": {"valens_metin": v_metin, "kelime_ipuclari": cues, "ses_modeli": {"olasiliklar": sc}},
+    }
+    of = anger_score(an)
     lvl = of["duzey"]
     not_ = NOT + f"Müşterinin öfkesi: {lvl:.1f}".replace(".", ",") + f"/4 ({of['ad']}), aynı."
     if lvl >= 2.5:
         not_ += " Önce öfkeyi yatıştır: kısa cümle, savunmaya geçme, somut adım."
+    if ps.get("gerekce") and ps["gerekce"] != "belirgin değerlendirme yok":
+        not_ += f" Nedeni: {ps['gerekce']}."
     return {"dokum": dokum, "ses_duygu": max(sc, key=sc.get), "ofke": lvl, "ofke_ad": of["ad"],
-            "ofke_ses": of["ses"], "ofke_metin": of["metin"], "not": not_ + KISA,
+            "ofke_ses": of["ses"], "ofke_metin": of["metin"], "gerekce": ps.get("gerekce"), "not": not_ + KISA,
             "asr_sure": round(t1 - t0, 2), "e2v_sure": round(t2 - t1, 2)}
 
 
@@ -564,9 +593,11 @@ def main():
                     help="konuşucu (VoxCPM2) fp16; yalnızca omni_sirali ve omni_demo (akışlı yol) için")
     ap.add_argument("--dusunur_fp16", action="store_true",
                     help="düşünür (Gemma) fp16; deneysel, T4 için. Gemma fp16'da taşıp bozuk cevap verebilir")
+    ap.add_argument("--e2v_agirlik", default="",
+                    help="ince ayarlı emotion2vec+ ağırlık dosyası (ör. data/modeller/e2v_ince.pt)")
     a = ap.parse_args()
-    global IKI_GPU, KONUSUCU_FP16, DUSUNUR_FP16
-    IKI_GPU, KONUSUCU_FP16, DUSUNUR_FP16 = a.iki_gpu, a.konusucu_fp16, a.dusunur_fp16
+    global IKI_GPU, KONUSUCU_FP16, DUSUNUR_FP16, E2V_AGIRLIK
+    IKI_GPU, KONUSUCU_FP16, DUSUNUR_FP16, E2V_AGIRLIK = a.iki_gpu, a.konusucu_fp16, a.dusunur_fp16, a.e2v_agirlik
     out = Path(a.cikti)
     (out / "sohbet_ses").mkdir(parents=True, exist_ok=True)
     R = {b: Jsonl(out / f"{b}.jsonl") for b in BOLUMLER}

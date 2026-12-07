@@ -43,6 +43,12 @@ def _record(c: Call, tip: str, data: dict):
         rec["sonuc"] = c.outcome
         (REC_DIR / f"{c.id}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
 LOCK = threading.Lock()
+CALL_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _call_lock(cid: str) -> threading.Lock:
+    with LOCK:
+        return CALL_LOCKS.setdefault(cid, threading.Lock())
 
 
 @app.exception_handler(Exception)
@@ -117,7 +123,7 @@ def start(req: StartReq):
 @app.post("/api/call/{cid}/agent")
 def agent(cid: str):
     c = _get(cid)
-    with LOCK:
+    with _call_lock(cid):
         out = c.agent_turn()
     _record(c, "asistan", out)
     return out
@@ -129,7 +135,7 @@ def agent_stream(cid: str):
     c = _get(cid)
 
     def gen():
-        with LOCK:
+        with _call_lock(cid):
             try:
                 for ev in c.agent_turn_stream():
                     if ev.get("tip") == "son":
@@ -147,7 +153,7 @@ def customer(cid: str):
     c = _get(cid)
     if c.ended:
         raise HTTPException(400, "Görüşme bitti")
-    with LOCK:
+    with _call_lock(cid):
         out = c.customer_turn()
     _record(c, "musteri", out)
     return out

@@ -98,7 +98,7 @@ bilgisayarında çalışır. GPU gerekmez. İlk kurulumda `baslat.bat` anahtar s
 |---|---|---|
 | Diyalog (asistan + müşteri) | **Ollama** üzerinden `gemma3:4b` (JSON şemalı çıktı) | asistan cevabı ~14-20 sn (4 çekirdekli test makinesi, önbellek açık; daha güçlü CPU'da daha hızlı) |
 | Ses → metin | **faster-whisper** `small` (int8) | ~1,4 sn / cümle |
-| Sesten duygu | `superb/wav2vec2-base-superb-er` | ~0,1 sn |
+| Sesten duygu | `emotion2vec/emotion2vec_plus_base` (varsa ince ayarlı `data/modeller/e2v_ince.pt`) | ~0,1 sn |
 | Metinden duygu | `savasy/bert-base-turkish-sentiment-cased`, cümle cümle puanlanıp ortalanır (×0,6) | ~0,1 sn |
 | Churn niyeti, konu | Türkçe anahtar kelime kuralları | anlık |
 | Seslendirme | **Piper**, her konuşmacıya ayrı Türkçe ses + Türkçe metin normalleştirme | ~0,15 sn |
@@ -123,6 +123,11 @@ Tam ses analizi (Whisper + iki duygu modeli + akustik) tur başına ~1,5-2,5 sn 
 |---|---|---|
 | `SAGLAYICI` | `gemini` | `lokal` yapınca bulut kullanılmaz |
 | `LOKAL_LLM` | `gemma3:4b` | Ollama modeli. Daha hızlı ama daha zayıf: `gemma3:1b`; daha iyi ama yavaş: `gemma3:12b` |
+| `LOKAL_MUSTERI_LLM` | (`LOKAL_LLM` ile aynı) | İsteğe bağlı: simüle müşteri için daha hafif/hızlı ayrı model (ör. `gemma3:1b`) |
+| `LOKAL_OPENAI_URL` / `LOKAL_OPENAI_KEY` / `LOKAL_OPENAI_MODEL` | (boş) | OpenAI-uyumlu hızlı LLM uç noktası (Groq, Cerebras, vLLM, şirket sunucusu, evdeki GPU tüneli); ses analizi ve Piper lokalde kalır |
+| `LOKAL_VULKAN` | `0` | `1` yapılırsa özel Ollama `OLLAMA_VULKAN=1` + `OLLAMA_IGPU_ENABLE=1` ile Intel Iris Xe gibi entegre GPU'yu kullanır (CPU Whisper/Piper'a kalır) |
+| `LOKAL_NUM_CTX` / `LOKAL_NUM_PREDICT` | `2048` / `180` | Lokal LLM bağlam ve en fazla çıktı token sınırı |
+| `OFKE_SES_ESIK` | `0.25` | Sesten öfke kapısı alt eşiği (sakin seste yanlış alarmı azaltır) |
 | `LOKAL_WHISPER` | `small` | `base` daha hızlı, `medium` daha doğru |
 | `LOKAL_SES_DUYGU` | `emotion2vec/emotion2vec_plus_base` | Ses duygu modeli (Aşama 1 karşılaştırmasının kazananı, FunASR ile). Eski model: `superb/wav2vec2-base-superb-er`; Hugging Face'teki herhangi bir audio-classification modeli de verilebilir |
 | `LOKAL_SES_VALENS_AGIRLIK` | `0.3` | Valens füzyonunda sesin payı (kalanı metin) |

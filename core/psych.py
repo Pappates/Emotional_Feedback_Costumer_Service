@@ -19,6 +19,7 @@ baskınlık çıktısı ve etiketli veriyle doğrulanacak.
 """
 from __future__ import annotations
 
+import os
 import re
 
 _LOW = str.maketrans("İIŞĞÜÖÇ", "iışğüöç")
@@ -121,7 +122,9 @@ def assess(text: str, valence: float, arousal: float, acoustic: dict | None = No
     }
 
 
-# --------------------------------------------------------------------------- öfke düzeyi (0–4)
+# Ses kapısı ölü bölgesi: ince ayarlı model sakin seste ara sıra 0,15-0,25 gibi düşük olasılıklar verebiliyor.
+# Bunun altındaki gürültü öfkeyi şişirmez; üstü (p - eşik) / (1 - eşik) ile yumuşakça kapıyı açar.
+OFKE_SES_ESIK = float(os.getenv("OFKE_SES_ESIK", "0.25"))
 OFKE_ADLARI = ["sakin", "huzursuz", "kızgın", "çok kızgın", "öfke patlaması"]
 # Öfkeye özgü söz kalıpları: genel olumlu/olumsuz modeli bunları kaçırıyor ("İki gündür mü?! Ne yapıyorsunuz siz?!" -> −0,02)
 ANGER_CUES = [r"\?!|!\?", r"ne yap(ıyor|acak)sınız siz", r"\bne biçim\b", r"rezalet", r"saçmal", r"\bhile", r"soygun",
@@ -163,8 +166,10 @@ def anger_score(an: dict) -> dict:
         # Ses kızgın derse en az "kızgın" (1,5) eşiği + metnin derecesinin yarısı; ses nötrse metin aynen kalır.
         p = max(0.0, min(1.0, probs.get("angry", 0.0) + 0.5 * probs.get("disgusted", 0.0)))
         audio01 = p
+        esik = max(0.0, min(0.9, OFKE_SES_ESIK))
+        p_eff = 0.0 if p <= esik else (p - esik) / (1.0 - esik)
         gated = max(level, 1.5 + 0.5 * level)
-        level = level + p * (gated - level)
+        level = level + p_eff * (gated - level)
     level = round(min(4.0, level), 2)
     return {"duzey": level, "ad": OFKE_ADLARI[min(4, int(level + 0.5))], "kizgin": level >= 1.5,
             "ses": None if audio01 is None else round(4 * audio01, 2), "metin": round(4 * text01, 2)}

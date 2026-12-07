@@ -32,14 +32,25 @@ os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")   # Windows'ta zararsız ama kalabalık uyarı
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
+# İsteğe bağlı OpenAI-uyumlu hızlı LLM uç noktası (Groq, Cerebras, Gemini OpenAI, vLLM, llama-server, evdeki RTX 3070
+# ya da şirket içi sunucu). Verilirse ses analizi (Whisper, ince ayarlı emotion2vec+, BERT) ve Piper lokalde kalır,
+# yalnızca diyalog üretimi bu uç noktaya gider.
+OPENAI_URL = os.getenv("LOKAL_OPENAI_URL", "").strip().rstrip("/")
+OPENAI_KEY = os.getenv("LOKAL_OPENAI_KEY", "").strip()
+OPENAI_MODEL = os.getenv("LOKAL_OPENAI_MODEL", "").strip()
 # Hız için asistan ve müşterinin ayrı önbellek kullanması gerekiyor (OLLAMA_NUM_PARALLEL=2). Ortam değişkenini
 # kullanıcıya ayarlatmak yerine uygulama, bu ayarla kendi Ollama sunucusunu ayrı bir portta başlatır (modeller aynı
 # klasörden okunur, yeniden indirilmez). Kapatmak için .env: LOKAL_OZEL_OLLAMA=0, ya da OLLAMA_URL'yi kendin ver.
-PRIVATE_OLLAMA = os.getenv("LOKAL_OZEL_OLLAMA", "1") == "1" and not os.getenv("OLLAMA_URL")
+PRIVATE_OLLAMA = os.getenv("LOKAL_OZEL_OLLAMA", "1") == "1" and not os.getenv("OLLAMA_URL") and not OPENAI_URL
 PRIVATE_PORT = int(os.getenv("LOKAL_OZEL_OLLAMA_PORT", "11435"))
+USE_VULKAN = os.getenv("LOKAL_VULKAN", "0").strip() == "1"
 _private_proc = None
 # Testte qwen2.5:3b Türkçede rolleri karıştırıp yer tutucular ("[adres]") yazdı; gemma3:4b çok daha tutarlı.
-LLM_MODEL = os.getenv("LOKAL_LLM", "gemma3:4b")
+LLM_MODEL = OPENAI_MODEL or os.getenv("LOKAL_LLM", "gemma3:4b")
+CUSTOMER_LLM_MODEL = os.getenv("LOKAL_MUSTERI_LLM", "").strip() or LLM_MODEL
+NUM_CTX = int(os.getenv("LOKAL_NUM_CTX", "2048"))
+NUM_PREDICT = int(os.getenv("LOKAL_NUM_PREDICT", "180"))
+ALLOW_THINK = os.getenv("LOKAL_THINK", "0").strip() == "1"
 WHISPER_MODEL = os.getenv("LOKAL_WHISPER", "small")
 # Ses duygu modeli. Aşama 1 karşılaştırmasında (TurEV-DB, Türkçe, konuşmacı-dışarıda) emotion2vec+ base hazır hâliyle
 # 4 duyguda UAR 0,79, valens AUC 0,90, uyarılma AUC 0,95; eski superb modeli UAR 0,27, valens AUC 0,46 (şanstan kötü).
@@ -84,6 +95,12 @@ CUSTOMER_PIPER_VOICES = {  # Gemini ses adı (catalog.py'daki persona sesi) -> (
 CUSTOMER_TTS = os.getenv("LOKAL_MUSTERI_SESI", "piper").strip().lower()
 ELEVEN_KEY = os.getenv("ELEVENLABS_API_KEY", "").strip()
 ELEVEN_MODEL = os.getenv("ELEVEN_MODEL", "eleven_v3")
+# Ses tutarlılığı: eleven_v3 yüksek ifade gücü nedeniyle ayarsız bırakıldığında turdan tura konuşmacı tınısını ve
+# perdesini (133-208 Hz) kaydırabiliyor. Sabit stability (v3'te yalnız 0.0 / 0.5 / 1.0 geçerli), yüksek similarity_boost
+# ve konuşmacıya özel sabit seed sesi belirgin şekilde sabitler.
+ELEVEN_STABILITY = float(os.getenv("ELEVEN_STABILITY", "0.5"))
+ELEVEN_SIMILARITY = float(os.getenv("ELEVEN_SIMILARITY", "0.85"))
+ELEVEN_SEED = os.getenv("ELEVEN_SEED", "").strip()
 ELEVEN_VOICES = {"Fenrir": os.getenv("ELEVEN_ERKEK_SES", "pNInz6obpgDQGcFmaJgB"),   # Adam (hazır ses)
                  "Puck": os.getenv("ELEVEN_ERKEK_SES", "pNInz6obpgDQGcFmaJgB"),
                  "Leda": os.getenv("ELEVEN_KADIN_SES", ""), "Kore": os.getenv("ELEVEN_KADIN_SES", "")}
@@ -92,6 +109,8 @@ ELEVEN_USED = {"karakter": 0, "kapali": False}
 
 def _eleven_tag(style: str) -> str:
     """Müşterinin ruh hali tonlaması (catalog.mood_delivery) -> eleven_v3 ses etiketi."""
+    if "v3" not in ELEVEN_MODEL.lower():   # v2 gibi modeller [angry] etiketini sesli okur
+        return ""
     s = style.lower()
     for key, tag in (("angry", "[angry]"), ("irritated", "[frustrated]"), ("tired", "[sighs]"),
                      ("calmer", "[calm]"), ("happy", "[happy]")):
@@ -100,13 +119,36 @@ def _eleven_tag(style: str) -> str:
     return ""
 
 
+def _eleven_stability() -> float:
+    if "v3" in ELEVEN_MODEL.lower():
+        return min((0.0, 0.5, 1.0), key=lambda x: abs(x - ELEVEN_STABILITY))
+    return max(0.0, min(1.0, ELEVEN_STABILITY))
+
+
+def _eleven_seed(voice_id: str) -> int:
+    if ELEVEN_SEED.isdigit():
+        return int(ELEVEN_SEED)
+    import zlib
+    return zlib.crc32(voice_id.encode("utf-8")) & 0x7FFFFFFF
+
+
 def eleven_tts(text: str, style: str, voice_id: str) -> bytes | None:
     """ElevenLabs ile müşteri sesi (16 kHz WAV). Hata ya da kota sorununda None döner, çağıran Piper'a düşer."""
     import urllib.request
     if ELEVEN_USED["kapali"]:
         return None
-    body = json.dumps({"text": f"{_eleven_tag(style)} {text}".strip(), "model_id": ELEVEN_MODEL,
-                       "language_code": "tr"}).encode("utf-8")
+    payload = {
+        "text": f"{_eleven_tag(style)} {text}".strip(),
+        "model_id": ELEVEN_MODEL,
+        "language_code": "tr",
+        "voice_settings": {
+            "stability": _eleven_stability(),
+            "similarity_boost": max(0.0, min(1.0, ELEVEN_SIMILARITY)),
+            "use_speaker_boost": True,
+        },
+        "seed": _eleven_seed(voice_id),
+    }
+    body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}?output_format=pcm_16000",
                                  data=body, headers={"xi-api-key": ELEVEN_KEY, "Content-Type": "application/json"})
     try:
@@ -227,7 +269,9 @@ def start_private_ollama() -> bool:
     import subprocess
     from . import config
     env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{PRIVATE_PORT}", OLLAMA_NUM_PARALLEL="2",
-               OLLAMA_KEEP_ALIVE="30m")
+               OLLAMA_KEEP_ALIVE="30m", OLLAMA_FLASH_ATTENTION="1", OLLAMA_KV_CACHE_TYPE="q8_0")
+    if USE_VULKAN:
+        env.update(OLLAMA_VULKAN="1", OLLAMA_IGPU_ENABLE="1")
     log = open(config.DATA_DIR / "ollama_ozel.log", "ab")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
@@ -252,6 +296,9 @@ def start_private_ollama() -> bool:
 
 
 def check_ollama() -> str:
+    if OPENAI_URL:
+        STATUS["llm"] = f"hazır (OpenAI API: {LLM_MODEL})"
+        return STATUS["llm"]
     try:
         tags = _ollama("/api/tags", timeout=5)
     except Exception:  # noqa: BLE001
@@ -309,48 +356,165 @@ def _log_timing(out: dict):
           f"+ üretim {st['uretilen']} token ({st['uretim_sn']:.1f} sn)", flush=True)
 
 
+def _is_thinking_model(name: str) -> bool:
+    low = (name or "").lower()
+    return any(k in low for k in ("qwen3", "deepseek-r1", "qwq"))
+
+
+def _openai_headers() -> dict:
+    # Cloudflare (ör. Groq) Python'un varsayılan "Python-urllib/..." başlığını 403 (1010) ile engelliyor
+    h = {"Content-Type": "application/json", "User-Agent": "DuyguAvcisi/1.0"}
+    if OPENAI_KEY:
+        h["Authorization"] = f"Bearer {OPENAI_KEY}"
+    return h
+
+
+def _openai_error(e: Exception, mdl: str) -> RuntimeError:
+    if isinstance(e, urllib.error.HTTPError):
+        body = e.read().decode("utf-8", "ignore")[:240]
+        return RuntimeError(f"OpenAI API hatası {e.code} ({mdl}): {body}")
+    return RuntimeError(f"OpenAI API'ye bağlanılamadı ({OPENAI_URL}): {e}")
+
+
+def _strip_fences(s: str) -> str:
+    s = (s or "").strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```(?:json)?\s*", "", s)
+        s = re.sub(r"\s*```$", "", s)
+    return s.strip()
+
+
+def _openai_messages(system: str, prompt: str, schema: type[BaseModel], history: list[dict] | None) -> list[dict]:
+    fields = ", ".join(schema.model_fields.keys())
+    parts = []
+    for k, v in schema.model_fields.items():
+        if "list" in str(v.annotation):
+            parts.append(f'"{k}": ["arac_adi"] veya [] (yalnızca düz metin listesi, nesne değil)')
+        else:
+            parts.append(f'"{k}": "..."')
+    sys_msg = (f"{system}\n\nYalnızca tek bir geçerli JSON nesnesi döndür ({fields}): {{{', '.join(parts)}}}. "
+               "Başka metin, açıklama ya da ``` kod bloğu yazma.")
+    return [{"role": "system", "content": sys_msg}, *_merge_roles(history or [], prompt)]
+
+
+def _openai_extra(mdl: str) -> dict:
+    low = (mdl or "").lower()
+    if "gpt-oss" in low:
+        return {"reasoning_effort": "low"}
+    if "qwen3" in low and not ALLOW_THINK:
+        return {"reasoning_effort": "none"}
+    return {}
+
+
 def chat_json(system: str, prompt: str, schema: type[BaseModel], temperature: float = 0.7,
-              history: list[dict] | None = None) -> BaseModel:
+              history: list[dict] | None = None, model: str | None = None) -> BaseModel:
     """history: konuşmanın bu ajanın bakış açısından rol tabanlı geçmişi
     ([{"role": "user"|"assistant", "content": ...}]). Küçük modeller tüm konuşmayı tek metin olarak alınca
     rolleri karıştırıp karşı tarafın cümlelerini tekrarlıyor; gerçek sohbet rolleri bunu büyük ölçüde önlüyor."""
+    mdl = model or LLM_MODEL
+    if OPENAI_URL:
+        t0 = time.time()
+        payload = {
+            "model": mdl,
+            "messages": _openai_messages(system, prompt, schema, history),
+            "temperature": round(temperature * TEMP_SCALE, 3),
+            "max_tokens": max(NUM_PREDICT, 512),
+            "response_format": {"type": "json_object"},
+            **_openai_extra(mdl),
+        }
+        req = urllib.request.Request(OPENAI_URL + "/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                                     headers=_openai_headers(), method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                out = json.loads(r.read().decode("utf-8"))
+        except Exception as e:  # noqa: BLE001
+            raise _openai_error(e, mdl) from e
+        dt = time.time() - t0
+        STATUS["llm"] = f"hazır (OpenAI API: {mdl})"
+        print(f"[lokal/api] LLM {dt:.2f} sn ({mdl})", flush=True)
+        raw = _strip_fences(out["choices"][0]["message"]["content"])
+        return schema.model_validate(json.loads(raw, strict=False))
     payload = {
-        "model": LLM_MODEL,
+        "model": mdl,
         "messages": [{"role": "system", "content": system}, *_merge_roles(history or [], prompt)],
         "format": schema.model_json_schema(),      # Ollama yapılandırılmış çıktı: JSON şemasına uyar
         "stream": False,
         "keep_alive": "30m",
-        "options": {"temperature": round(temperature * TEMP_SCALE, 3), "num_ctx": 4096, "top_p": 0.9,
-                    "repeat_penalty": REPEAT_PENALTY, "num_predict": 260},
+        "options": {"temperature": round(temperature * TEMP_SCALE, 3), "num_ctx": NUM_CTX, "top_p": 0.9,
+                    "repeat_penalty": REPEAT_PENALTY, "num_predict": NUM_PREDICT},
     }
+    if _is_thinking_model(mdl) and not ALLOW_THINK:
+        payload["think"] = False
     try:
         out = _ollama("/api/chat", payload)
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", "ignore")[:200]
         if e.code == 404:
-            raise RuntimeError(f"Ollama'da '{LLM_MODEL}' modeli yok. Terminalde: ollama pull {LLM_MODEL}") from e
+            raise RuntimeError(f"Ollama'da '{mdl}' modeli yok. Terminalde: ollama pull {mdl}") from e
         raise RuntimeError(f"Ollama hatası {e.code}: {body}") from e
     except urllib.error.URLError as e:
         raise RuntimeError(f"Ollama'ya bağlanılamadı ({OLLAMA_URL}). Ollama açık mı? ({e.reason})") from e
-    STATUS["llm"] = f"hazır ({LLM_MODEL})"
+    STATUS["llm"] = f"hazır ({mdl})"
     _log_timing(out)
     # strict=False: küçük modeller bazen metnin içine çıplak satır sonu koyuyor; JSON yine de okunabilsin
     return schema.model_validate(json.loads(out["message"]["content"], strict=False))
 
 
 def chat_stream(system: str, prompt: str, schema: type[BaseModel], temperature: float = 0.7,
-                history: list[dict] | None = None):
+                history: list[dict] | None = None, model: str | None = None):
     """chat_json'un akış hâli: modelin ürettiği metni parça parça döndürür (cümle cümle seslendirme için).
-    Ollama /api/chat stream=true her satırda bir JSON nesnesi gönderir; son satır süre istatistiklerini taşır."""
+    Ollama /api/chat stream=true ve OpenAI-uyumlu SSE akışını destekler."""
+    mdl = model or LLM_MODEL
+    if OPENAI_URL:
+        # Not: Groq gibi bazı OpenAI-uyumlu sağlayıcılar stream=True ile response_format=json_object'i birlikte kabul
+        # etmez (400 hatası); sistem promptu zaten kesin JSON biçimi istiyor.
+        payload = {
+            "model": mdl,
+            "messages": _openai_messages(system, prompt, schema, history),
+            "temperature": round(temperature * TEMP_SCALE, 3),
+            "max_tokens": max(NUM_PREDICT, 512),
+            "stream": True,
+            **_openai_extra(mdl),
+        }
+        req = urllib.request.Request(OPENAI_URL + "/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                                     headers=_openai_headers(), method="POST")
+        t0 = time.time()
+        first = None
+        try:
+            resp = urllib.request.urlopen(req, timeout=60)
+        except Exception as e:  # noqa: BLE001
+            raise _openai_error(e, mdl) from e
+        with resp:
+            STATUS["llm"] = f"hazır (OpenAI API: {mdl})"
+            for raw in resp:
+                line = raw.decode("utf-8", "ignore").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    obj = json.loads(data)
+                    piece = ((obj.get("choices") or [{}])[0].get("delta") or {}).get("content") or ""
+                except Exception:  # noqa: BLE001
+                    continue
+                if piece:
+                    if first is None:
+                        first = time.time() - t0
+                    yield piece
+        print(f"[lokal/api] LLM akış {time.time() - t0:.2f} sn (ilk parça {first or 0:.2f} sn, {mdl})", flush=True)
+        return
     payload = {
-        "model": LLM_MODEL,
+        "model": mdl,
         "messages": [{"role": "system", "content": system}, *_merge_roles(history or [], prompt)],
         "format": schema.model_json_schema(),
         "stream": True,
         "keep_alive": "30m",
-        "options": {"temperature": round(temperature * TEMP_SCALE, 3), "num_ctx": 4096, "top_p": 0.9,
-                    "repeat_penalty": REPEAT_PENALTY, "num_predict": 260},
+        "options": {"temperature": round(temperature * TEMP_SCALE, 3), "num_ctx": NUM_CTX, "top_p": 0.9,
+                    "repeat_penalty": REPEAT_PENALTY, "num_predict": NUM_PREDICT},
     }
+    if _is_thinking_model(mdl) and not ALLOW_THINK:
+        payload["think"] = False
     req = urllib.request.Request(OLLAMA_URL + "/api/chat", data=json.dumps(payload).encode("utf-8"),
                                  headers={"Content-Type": "application/json"}, method="POST")
     t0 = time.time()   # Ollama başlığı ilk token hazır olunca gönderiyor: süre istekten itibaren ölçülmeli
@@ -358,11 +522,11 @@ def chat_stream(system: str, prompt: str, schema: type[BaseModel], temperature: 
         resp = urllib.request.urlopen(req, timeout=300)
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            raise RuntimeError(f"Ollama'da '{LLM_MODEL}' modeli yok. Terminalde: ollama pull {LLM_MODEL}") from e
+            raise RuntimeError(f"Ollama'da '{mdl}' modeli yok. Terminalde: ollama pull {mdl}") from e
         raise RuntimeError(f"Ollama hatası {e.code}: {e.read().decode('utf-8', 'ignore')[:200]}") from e
     except urllib.error.URLError as e:
         raise RuntimeError(f"Ollama'ya bağlanılamadı ({OLLAMA_URL}). Ollama açık mı? ({e.reason})") from e
-    STATUS["llm"] = f"hazır ({LLM_MODEL})"
+    STATUS["llm"] = f"hazır ({mdl})"
     first = None
     with resp:
         for line in resp:
@@ -454,9 +618,19 @@ def _load_ser():
     return lambda x: {r["label"].lower(): float(r["score"]) for r in clf({"raw": x, "sampling_rate": 16000}, top_k=None)}
 
 
+SER_TUNED_CLASSES = ("angry", "neutral", "happy", "sad")
+
+
 def speech_emotion(wav_bytes: bytes) -> dict:
     run = _get("ses_duygu", _load_ser)
-    probs = {k: p for k, p in run(wav_to_float(wav_bytes)).items() if k not in ("other", "<unk>", "unk")}
+    raw = run(wav_to_float(wav_bytes))
+    if SER_TUNED:
+        # İnce ayar yalnızca 4 sınıf (angry/neutral/happy/sad) üzerinde yapıldı; eğitilmeyen 5 çıkışın kayan
+        # logitlerini dışlayıp 4 sınıf üzerinden yeniden normalize et (sakin seste %55'e varan sızıntıyı keser).
+        tot4 = sum(raw.get(k, 0.0) for k in SER_TUNED_CLASSES) or 1.0
+        probs = {k: raw.get(k, 0.0) / tot4 for k in SER_TUNED_CLASSES}
+    else:
+        probs = {k: p for k, p in raw.items() if k not in ("other", "<unk>", "unk")}
     tot = sum(p for k, p in probs.items() if k in SER_MAP) or 1.0
     v = sum(SER_MAP[k][0] * p for k, p in probs.items() if k in SER_MAP) / tot
     a = sum(SER_MAP[k][1] * p for k, p in probs.items() if k in SER_MAP) / tot
@@ -569,7 +743,7 @@ def _voice_cues(feats: dict, ser: dict | None) -> str:
     return ", ".join(parts) or "–"
 
 
-def analyze(text: str, wav_bytes: bytes | None, acoustic: dict | None) -> dict:
+def analyze(text: str, wav_bytes: bytes | None, acoustic: dict | None, ser: dict | None = None) -> dict:
     """Gemini analiziyle aynı alanları üretir. Füzyon:
        valens    = 0,7 × metin duygu modeli + 0,3 × ses duygu modeli (ses yoksa yalnızca metin) + kelime ipuçları
        uyarılma  = 0,7 × ses duygu modeli + 0,3 × akustik gerginlik
@@ -577,7 +751,8 @@ def analyze(text: str, wav_bytes: bytes | None, acoustic: dict | None) -> dict:
        churn     = sigmoid(−3·(valens + 0,2)); açık ayrılma ifadesi varsa en az 0,85"""
     tx = text_sentiment(text)
     cues = text_cues(text)
-    ser = speech_emotion(wav_bytes) if wav_bytes else None
+    if ser is None and wav_bytes:
+        ser = speech_emotion(wav_bytes)
     v_text = tx["valens"] + 0.08 * len(cues["olumlu"]) - 0.08 * len(cues["olumsuz"])
     wv = SER_VALENCE_WEIGHT if SER_MODEL.startswith("emotion2vec") else SER_VALENCE_WEIGHT_OLD
     v = (1 - wv) * v_text + wv * ser["valens"] if ser else v_text

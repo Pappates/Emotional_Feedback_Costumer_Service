@@ -111,7 +111,7 @@ class E2V:
         return np.concatenate([torch.softmax(self.logits([w]).float(), -1).cpu().numpy() for w in waves])
 
     def egit(self, waves: list[np.ndarray], y: np.ndarray, epoch: int, lr: float, bs: int, kirp: float,
-             seed: int = 0):
+             seed: int = 0, sakin_agirlik: float = 1.0):
         """Tüm model eğitilir; yalnızca ham sesten öznitelik çıkaran evrişim katmanları dondurulur."""
         torch.manual_seed(seed)
         rng = random.Random(seed)
@@ -123,6 +123,7 @@ class E2V:
         sched = torch.optim.lr_scheduler.LambdaLR(
             opt, lambda s: min(1.0, (s + 1) / isinma) * max(0.0, (adim - s) / adim))
         agirlik = torch.tensor(len(y) / (4 * np.bincount(y, minlength=4).clip(min=1)), dtype=torch.float32, device=DEV)
+        agirlik[1] *= sakin_agirlik   # Calm/nötr yanlış alarmını azaltmak için sınıf ağırlığı çarpanı
         scaler = torch.amp.GradScaler(enabled=DEV == "cuda")
         L = int(kirp * SR)
         self.m.train()
@@ -177,6 +178,7 @@ def main():
     ap.add_argument("--bs", type=int, default=8)
     ap.add_argument("--kirp", type=float, default=6.0, help="eğitimde kayıt başına en fazla saniye")
     ap.add_argument("--dondur", type=int, default=0, help="ilk N transformer bloğunu (8'den) ve ses kodlayıcıyı dondur")
+    ap.add_argument("--sakin_agirlik", type=float, default=1.0, help="Calm/nötr sınıfı kayıp çarpanı (>1 yanlış alarmı azaltır)")
     ap.add_argument("--adet", type=int, default=0, help="hızlı deneme: sınıf başına en fazla kayıt (0 = hepsi)")
     a = ap.parse_args()
     out = Path(a.cikti)
@@ -206,7 +208,7 @@ def main():
           flush=True)
 
     sonuc = {"tarih": time.strftime("%Y-%m-%d"), "cihaz": DEV if DEV == "cpu" else torch.cuda.get_device_name(0),
-             "ayar": {k: getattr(a, k) for k in ("kat", "epoch", "lr", "bs", "kirp", "adet", "ek", "dondur")}, "katlar": []}
+             "ayar": {k: getattr(a, k) for k in ("kat", "epoch", "lr", "bs", "kirp", "adet", "ek", "dondur", "sakin_agirlik")}, "katlar": []}
     P0, P1, Y, K = [], [], [], []
     for k, test_spk in enumerate(katlar(spk, a.kat)):
         te = np.isin(spk, test_spk)
@@ -214,7 +216,8 @@ def main():
         t0 = time.time()
         model.sifirla()
         p0 = model.olasilik([waves[i] for i in np.flatnonzero(te)])
-        model.egit([waves[i] for i in np.flatnonzero(tr)], y[tr], a.epoch, a.lr, a.bs, a.kirp, seed=k)
+        model.egit([waves[i] for i in np.flatnonzero(tr)], y[tr], a.epoch, a.lr, a.bs, a.kirp, seed=k,
+                   sakin_agirlik=a.sakin_agirlik)
         p1 = model.olasilik([waves[i] for i in np.flatnonzero(te)])
         r = {"test_konusmaci": test_spk.tolist(), "n_test": int(te.sum()), "hazir": olc(p0, y[te]),
              "ince": olc(p1, y[te]), "sure_sn": round(time.time() - t0)}
@@ -243,7 +246,7 @@ def main():
         model.sifirla()
         q0 = model.olasilik(mw)[:, 0]
     model.sifirla()
-    model.egit(waves, y, a.epoch, a.lr, a.bs, a.kirp, seed=99)
+    model.egit(waves, y, a.epoch, a.lr, a.bs, a.kirp, seed=99, sakin_agirlik=a.sakin_agirlik)
     torch.save(model.m.state_dict(), out / "e2v_ince.pt")
     if musteri:
         q1 = model.olasilik(mw)[:, 0]

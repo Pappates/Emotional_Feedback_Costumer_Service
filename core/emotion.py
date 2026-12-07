@@ -97,6 +97,8 @@ def _with_psych(out: dict) -> dict:
 def analyze_audio(wav_bytes: bytes) -> dict:
     if llm.config.PROVIDER == "lokal":
         from . import local
+        # Not: faster-whisper (CTranslate2/OpenMP) ve emotion2vec+ (PyTorch/OpenMP) Windows'ta iki ayrı iş parçacığında
+        # aynı anda çalışınca OpenMP kilitlenmesi (deadlock) yapabiliyor; sıralı çalıştırmak ~0,1 sn ekler ama güvenlidir.
         text = local.transcribe(wav_bytes)
         feats = acoustic_features(wav_bytes, text)
         out = local.analyze(text, wav_bytes, feats)

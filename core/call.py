@@ -488,12 +488,12 @@ class Call:
             yon = "Görüşmeyi sen başlatıyorsun: kendini kısaca tanıt ve sorununu anlat."
 
         if ending == "ayrildi":
-            gorev = "Artık sabrın tükendi: hattını iptal ettirip rakip operatöre geçeceğini söyle ve görüşmeyi bitir."
+            gorev = "Artık sabrın tükendi: hattını iptal ettirip rakip operatöre geçeceğini söyle ve 'iyi günler' diyerek telefonu kapat."
         elif ending == "kaldi" and self.mood >= STAY_THRESHOLD:
-            gorev = "Sorunların çözüldü ve memnunsun: teşekkür et, vedalaş ve görüşmeyi bitir."
+            gorev = "Sorunların çözüldü ve memnunsun: kısaca teşekkür et ve 'iyi günler' diyerek konuşmayı doğal biçimde kapat."
         elif ending == "kaldi":
             gorev = ("Sorunların çözüldü; hâlâ biraz kırgınsın ama operatörde kalmaya karar verdin. "
-                     "Bunu kısaca belli ederek vedalaş ve görüşmeyi bitir.")
+                     "Bunu kısaca söyle ve 'iyi günler' diyerek konuşmayı doğal biçimde kapat.")
         elif all_done:
             gorev = ("Sorunların çözüldü ama hâlâ kırgınsın. Bunu dile getir. "
                      "Henüz vedalaşma ve telefonu kapatacağını söyleme.")
@@ -527,11 +527,13 @@ class Call:
             if not self.history:   # ilk tur: küçük model karakter tanımını tekrar etmesin, gerçekten aradığını bilsin
                 yon = ("Çağrı merkezi telefonu açtı ve 'Merhaba, size nasıl yardımcı olabilirim?' dedi. "
                        "Kendi adını kullanarak (ya da hiç ad vermeden) sorununu anlat.")
+            last_ag = next((h["metin"] for h in reversed(self.history) if h["rol"] == "asistan"), "")
+            soru_not = " Temsilci sana bir soru sordu; önce o soruyu kısaca cevapla." if "?" in last_ag and not ending else ""
             prompt = (f"[YÖNERGE] Ruh halin: {mood_label(self.mood)}. {mood_speech(self.mood)} "
                       "Önceki cümlelerindeki öfkeyi değil, ŞU ANKİ ruh halini yansıt. "
-                      f"{yon} {gorev} "
+                      f"{yon}{soru_not} {gorev} "
                       f"Çözülmüş sorunların: {', '.join(ISSUES[i]['ad'] for i in self.resolved) or 'yok'}. "
-                      "Müşteri olarak 1-2 kısa cümleyle cevap ver.")
+                      "Müşteri olarak 1-2 kısa, doğal Türkçe cümleyle cevap ver.")
             hist = self._chat_history("müşteri", window=LOCAL_HISTORY)
         else:
             hist = None
@@ -541,12 +543,16 @@ class Call:
                       and self.current_issue not in self.mentioned)
         self._customer_fallback = False
         schema = LocalCustomerReply if self.mode == "lokal" else CustomerReply
+        cust_model = None
+        if self.mode == "lokal":
+            from . import local
+            cust_model = local.CUSTOMER_LLM_MODEL
         for attempt in range(2):
             try:
                 r = llm.generate_json(system, prompt, schema, temperature=0.9 if attempt == 0 else 1.0,
-                                      tr_fields=("konusma",), history=hist)
+                                      tr_fields=("konusma",), history=hist, model=cust_model)
             except Exception as e:  # noqa: BLE001  bozuk/yarım JSON: bir daha dene, olmazsa hazır cümle
-                if "bağlanılamadı" in str(e) or "modeli yok" in str(e):
+                if any(k in str(e) for k in ("bağlanılamadı", "modeli yok", "API hatası 401", "API hatası 403", "API hatası 404")):
                     raise
                 print(f"[koruma] müşteri cevabı okunamadı: {str(e)[:100]}", flush=True)
                 continue
@@ -554,7 +560,8 @@ class Call:
             low = text.lower()
             instr = ascii_tr(mood_speech(self.mood) + " " + mood_label(self.mood))
             leak = len(text.split()) <= 5 and all(ascii_tr(w) in instr for w in re.findall(r"\w+", text) if len(w) > 2)
-            bad = (len(text.split()) < (4 if not self.history else 1) or _similar(text, last_agent) > 0.5 or leak
+            sim_lim = 0.75 if ending else 0.55
+            bad = (len(text.split()) < (4 if not self.history else 1) or _similar(text, last_agent) > sim_lim or leak
                    or (self.mode == "lokal" and low.rstrip(".!") in self.p["karakter"].lower())
                    or any(p in low for p in AGENT_PHRASES) or low.startswith(self.p["ad"].lower()))
             # Lokal modda: kendi önceki sözlerini tekrarlıyorsa ya da yeni sorunu açması gerekirken açmıyorsa
@@ -695,7 +702,7 @@ class Call:
                         if ok and len(spoken) < 3:
                             yield speak(ok)
         except Exception as e:  # noqa: BLE001
-            if "bağlanılamadı" in str(e) or "modeli yok" in str(e):
+            if any(k in str(e) for k in ("bağlanılamadı", "modeli yok", "API hatası 401", "API hatası 403", "API hatası 404")):
                 raise
             print(f"[koruma] akış hatası: {str(e)[:100]}", flush=True)
         text, _ = partial_json_string(buf, "cevap")
@@ -711,8 +718,8 @@ class Call:
             yield speak(MOCK_AGENT[s])
         try:
             import json as _json
-            parsed = _json.loads(buf, strict=False)
-            araclar = [a for a in parsed.get("araclar", []) if a in TOOLS][:2]
+            parsed = _json.loads(local._strip_fences(buf), strict=False)
+            araclar = [a for a in parsed.get("araclar", []) if isinstance(a, str) and a in TOOLS][:2]
         except Exception:  # noqa: BLE001
             araclar = []
         out = {"cevap": " ".join(spoken), "araclar": araclar, "ic_ses": "", "_raw": text}
@@ -942,7 +949,7 @@ class Call:
                 r = llm.generate_json(system, prompt, schema, temperature=0.6 if attempt == 0 else 0.8,
                                       tr_fields=("cevap", "ic_ses"), history=hist)
             except Exception as e:  # noqa: BLE001
-                if "bağlanılamadı" in str(e) or "modeli yok" in str(e):
+                if any(k in str(e) for k in ("bağlanılamadı", "modeli yok", "API hatası 401", "API hatası 403", "API hatası 404")):
                     raise
                 print(f"[koruma] asistan cevabı okunamadı: {str(e)[:100]}", flush=True)
                 continue

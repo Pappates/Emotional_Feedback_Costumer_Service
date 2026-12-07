@@ -327,6 +327,6 @@
    "hazir_spearman_kizgin_ofke": 0.449,
    "ince_spearman_kizgin_ofke": 0.414
   },
-  "not": "İlk olumlu sonuç. 46 ses ve donuk alt katmanlarla 'kızgın mı?' her katta arttı: toplam 0,772 -> 0,809, TurEV 0,865 -> 0,888, çelişkili küme 0,659 -> 0,701; 4 duygu UAR TurEV'de korunuyor (0,791 -> 0,790). Sentetik müşteride Spearman 0,449 -> 0,414 (n=20, gürültülü). Model Kaggle oturumunda (/kaggle/working/ser_ek2/e2v_ince.pt); henüz uygulamaya bağlanmadı."
+  "not": "İlk olumlu sonuç. 46 ses ve donuk alt katmanlarla 'kızgın mı?' her katta arttı: toplam 0,772 -> 0,809, TurEV 0,865 -> 0,888, çelişkili küme 0,659 -> 0,701; 4 duygu UAR TurEV'de korunuyor (0,791 -> 0,790). Sentetik müşteride Spearman 0,449 -> 0,414 (n=20, gürültülü). Model data/modeller/e2v_ince.pt ile uygulamada devrede (4 sınıf yeniden normalizasyon ve OFKE_SES_ESIK ses kapısı eşiğiyle)."
  }
 }

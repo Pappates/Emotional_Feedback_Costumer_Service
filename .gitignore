@@ -11,3 +11,7 @@ data/audio/*.wav
 data/yodas/
 data/enjeksiyon_ses/
 data/modeller/
+data/kayitlar/*.json
+!data/kayitlar/f0af375ad1.json
+sd.py
+Emotional_Feedback_Costumer_Service/
