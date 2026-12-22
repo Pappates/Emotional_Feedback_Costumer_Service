@@ -69,6 +69,9 @@ SER_WEIGHTS = os.getenv("LOKAL_SES_DUYGU_AGIRLIK", str(Path(__file__).resolve().
 SER_TUNED = False
 SER_FALLBACK = "superb/wav2vec2-base-superb-er"
 TEXT_MODEL = os.getenv("LOKAL_METIN_DUYGU", "savasy/bert-base-turkish-sentiment-cased")
+# 8 sınıflı Türkçe BERTurk duygu modeli (öfke/tiksinti/üzüntü/korku/nötr/mutluluk/şaşkınlık/sevgi): ikili olumlu/olumsuz
+# modelin ayıramadığı "üzgün/kafası karışık" ile "öfkeli" konuşmayı ayırır (~74 ms/cümle CPU). Kapatmak için boş bırakın.
+TEXT_EMO_MODEL = os.getenv("LOKAL_METIN_OFKE_MODEL", "BurakshDev/berturk-turkish-emotion-8class").strip()
 # Türkçe Piper sesleri (hepsi CPU'da cümle başına ~0,15 sn). Önceden tek ses (dfki) farklı perdelere kaydırılarak
 # kullanılıyordu; bu sesi belirgin şekilde yapaylaştırıyordu. Artık her konuşmacının kendi gerçek sesi var.
 # Cinsiyet, ölçülen temel frekanstan (YIN) belirlendi: dfki ~104 Hz, fahrettin ~104 Hz, 99eren99 ~97 Hz (erkek),
@@ -685,6 +688,50 @@ def text_sentiment(text: str) -> dict:
     return {"parcalar": probs_all, "valens": round(float(np.average(vals, weights=weights)) * SENT_SCALE, 3)}
 
 
+_TEXT_EMO_FAILED = False
+
+
+def text_emotion(text: str) -> dict | None:
+    """8 sınıflı Türkçe duygu modeliyle (BERTurk) metinden doğrudan öfke/tiksinti olasılığı çıkarır.
+    'ama/ancak/fakat' sonrası parçalar daha yüksek ağırlıklıdır; model kapalıysa veya yüklenemezse None döner."""
+    global _TEXT_EMO_FAILED
+    if not TEXT_EMO_MODEL or _TEXT_EMO_FAILED or not (text or "").strip():
+        return None
+    def load():
+        from transformers import pipeline
+        return pipeline("text-classification", model=TEXT_EMO_MODEL, device=-1, truncation=True, max_length=256)
+    try:
+        clf = _get("metin_ofke", load)
+    except Exception as e:  # noqa: BLE001
+        _TEXT_EMO_FAILED = True
+        print(f"[lokal] metin öfke modeli yüklenemedi ({str(e)[:120]}); yalnız ikili duygu modeliyle devam ediliyor", flush=True)
+        return None
+    parts = _split_sentences(text[:1000])
+    ang_scores, weights, after = [], [], False
+    agg_probs: dict[str, float] = {}
+    for part in parts:
+        if re.match(rf"{_CONTRA}\b", part.strip(), flags=re.I):
+            after = True
+        w = CONTRA_WEIGHT if after else 1.0
+        weights.append(w)
+        res = clf(part, top_k=None)
+        if isinstance(res, list) and res and isinstance(res[0], list):
+            res = res[0]
+        pm = {r["label"].lower(): float(r["score"]) for r in res}
+        for k, v in pm.items():
+            agg_probs[k] = agg_probs.get(k, 0.0) + v * w
+        p_ang = min(1.0, pm.get("öfke", pm.get("anger", 0.0)) + 0.5 * pm.get("tiksinti", pm.get("disgust", 0.0))
+                    + 0.35 * pm.get("frustration", 0.0) + 0.35 * pm.get("contempt", 0.0))
+        ang_scores.append(p_ang)
+    w_tot = sum(weights) or 1.0
+    probs_norm = {k: round(v / w_tot, 3) for k, v in agg_probs.items()}
+    top_lbl = max(probs_norm, key=probs_norm.get) if probs_norm else "nötr"
+    w_mean = float(np.average(ang_scores, weights=weights))
+    p_eff = 0.65 * w_mean + 0.35 * max(ang_scores)
+    return {"model": TEXT_EMO_MODEL, "duygu": top_lbl, "ofke_olasilik": round(min(1.0, p_eff), 3),
+            "olasiliklar": probs_norm}
+
+
 # Yalnızca abonelikten ayrılma niyeti. Kullanıcı raporunda "Randevuyu iptal etmem gerekiyor" cümlesi tek başına
 # "iptal" kelimesi yüzünden churn %85 sayılmıştı; artık iptalin neyle ilgili olduğuna bakılıyor.
 CHURN_PATTERNS = [r"(abonelik|aboneliğ|hat|sözleşme|üyelik|internet)\w*[^.!?]{0,30}(iptal|sonlandır|kapattır)",
@@ -750,6 +797,7 @@ def analyze(text: str, wav_bytes: bytes | None, acoustic: dict | None, ser: dict
        (eski superb modeline düşülürse valenste ses payı 0,1)
        churn     = sigmoid(−3·(valens + 0,2)); açık ayrılma ifadesi varsa en az 0,85"""
     tx = text_sentiment(text)
+    tx_emo = text_emotion(text)
     cues = text_cues(text)
     if ser is None and wav_bytes:
         ser = speech_emotion(wav_bytes)
@@ -777,12 +825,14 @@ def analyze(text: str, wav_bytes: bytes | None, acoustic: dict | None, ser: dict
     if cues["olumlu"]:
         metin_ip.append("olumlu: " + ", ".join(cues["olumlu"]))
     metin_ip.append(f"metin modeli valensi {tx['valens']:+.2f}")
+    if tx_emo and tx_emo.get("ofke_olasilik", 0.0) >= 0.25:
+        metin_ip.append(f"metin öfke %{tx_emo['ofke_olasilik'] * 100:.0f} ({tx_emo['duygu']})")
     return {
         "transkript": text, "duygu": _label(v, a), "valens": round(v, 3), "uyarilma": round(float(a), 3),
         "churn_riski": round(churn, 3), "konu": cues["konu"],
         "ses_ipuclari": _voice_cues(acoustic or {}, ser), "metin_ipuclari": "; ".join(metin_ip),
-        "lokal_ayrinti": {"metin_modeli": tx, "ses_modeli": ser, "kelime_ipuclari": cues,
-                          "valens_metin": round(v_text, 3)},
+        "lokal_ayrinti": {"metin_modeli": tx, "metin_duygu_modeli": tx_emo, "ses_modeli": ser,
+                          "kelime_ipuclari": cues, "valens_metin": round(v_text, 3)},
     }
 
 

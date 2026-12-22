@@ -165,7 +165,15 @@ def anger_score(an: dict) -> dict:
     cue = min(1.0, 0.35 * ps.get("talep", 0) + (0.35 if ps.get("suc_yukleme") == "kurum" else 0.0)
               + 0.12 * min(2, t.count("!")) + 0.25 * hits + 0.42 * strong_hits + (0.45 if churn else 0.0))
     # Olumsuzluğun tek başına payı sınırlı: "anlamadım" gibi kafa karışıklığı öfke sayılmasın.
-    text01 = max(0.0, min(1.0, max(0.35 * neg + 0.60 * cue, 0.82 * cue)))
+    # 8 sınıflı Türkçe duygu modeli (BERTurk) mevcutsa doğrudan öfke/tiksinti olasılığını kullanır.
+    tx_emo = la.get("metin_duygu_modeli") or {}
+    if tx_emo and "ofke_olasilik" in tx_emo:
+        p_ta_raw = max(0.0, min(1.0, float(tx_emo.get("ofke_olasilik", 0.0))))
+        p_ta = 0.0 if p_ta_raw <= 0.15 else (p_ta_raw - 0.15) / 0.85
+        text_model_part = 0.72 * p_ta + 0.28 * neg
+        text01 = max(0.0, min(1.0, max(0.55 * text_model_part + 0.55 * cue, 0.82 * cue, 0.78 * p_ta)))
+    else:
+        text01 = max(0.0, min(1.0, max(0.35 * neg + 0.60 * cue, 0.82 * cue)))
     probs = (la.get("ses_modeli") or {}).get("olasiliklar") or {}
     audio01 = None
     text_lvl = 4.0 * text01
