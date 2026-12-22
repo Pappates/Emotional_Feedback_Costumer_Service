@@ -282,9 +282,9 @@ def etiket_csv():
 
 
 @app.post("/api/etiket/degerlendir")
-def etiket_degerlendir():
+def etiket_degerlendir(min_n: int = 1):
     with LOCK:
-        return etiket.evaluate()
+        return etiket.evaluate(min_raters=max(1, min_n))
 
 
 etiket.AUDIO.mkdir(parents=True, exist_ok=True)

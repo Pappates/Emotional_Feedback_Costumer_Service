@@ -127,20 +127,31 @@ def assess(text: str, valence: float, arousal: float, acoustic: dict | None = No
 OFKE_SES_ESIK = float(os.getenv("OFKE_SES_ESIK", "0.25"))
 OFKE_ADLARI = ["sakin", "huzursuz", "kızgın", "çok kızgın", "öfke patlaması"]
 # Öfkeye özgü söz kalıpları: genel olumlu/olumsuz modeli bunları kaçırıyor ("İki gündür mü?! Ne yapıyorsunuz siz?!" -> −0,02)
-ANGER_CUES = [r"\?!|!\?", r"ne yap(ıyor|acak)sınız siz", r"\bne biçim\b", r"rezalet", r"saçmal", r"\bhile", r"soygun",
-              r"kabul edilemez", r"\byeter\b", r"bıktım", r"dalga mı geçiyorsunuz", r"insaf", r"utan(ın|mıyor)",
-              r"\bhalt\b", r"lanet", r"ne demek bu", r"bu ne demek", r"ciddi misiniz", r"şaka mı",
-              r"(üçüncü|kaçıncı|bilmem kaçıncı) kez", r"her seferinde", r"h[aâ]l[aâ] aynı", r"bir türlü"]
+ANGER_CUES = [
+    r"\?!|!\?", r"ne yap(ıyor|acak)sınız siz", r"\bne biçim\b", r"rezalet", r"saçmal", r"saçma sapan", r"\bhile",
+    r"soygun", r"kabul edilemez", r"\byeter\b", r"bıktım", r"usandım", r"dalga mı geç", r"insaf",
+    r"utan(ın|mıyor|maz)", r"terbiyesiz", r"\bhalt\b", r"lanet", r"ne demek bu", r"bu ne demek", r"ciddi misiniz",
+    r"şaka mı", r"(üçüncü|kaçıncı|bilmem kaçıncı) kez", r"her seferinde", r"h[aâ]l[aâ] aynı", r"bir türlü",
+    r"\bne hakla\b", r"\bsen kimsin\b", r"\bskandal\b", r"\bsahtekar", r"\bdolandırıc", r"yalan söyl",
+    r"\byuh\b", r"\bayıp ya\b", r"\bberbat\b", r"\bküstah", r"\bhaksızlık\b", r"\bsinirlen", r"\böfkel",
+]
+# Yüksek yoğunluklu öfke / hakaret / patlama kalıpları (günlük Türkçe konuşmada BERT duygu modelinin kaçırdığı)
+STRONG_ANGER_CUES = [
+    r"yazıklar olsun", r"allah kahretsin", r"allah belan", r"allah belasını", r"kafayı yi", r"delirece[ğg]",
+    r"çıldır", r"\bdefol", r"kapa çene", r"çeneni kapa", r"kes sesini", r"geri\s*zekal", r"şerefsiz",
+    r"\baptal\b", r"\bsalak\b", r"\bmanyak\b", r"\bahmak\b", r"vicdansız", r"namussuz", r"haysiyetsiz",
+    r"\balçak\b", r"siktir", r"amına", r"orospu", r"gebert",
+]
 
 
 def anger_score(an: dict) -> dict:
     """Müşterinin öfke düzeyi, 0 (sakin) … 4 (öfke patlaması), sürekli değer.
 
-    Toplantı kararı: hedef "kızgın mı, ne kadar kızgın, hangi yöntem öfkeyi azaltıyor".
-    * Ses (emotion2vec+): "kızgın" olasılığı (+ tiksintinin yarısı) kapı olarak: kızgın/nötr ayrımını net yapıyor
-      (ElevenLabs testinde 0'da nötr, 1–4'te ~%100 kızgın) ama dereceyi ayırmıyor; ses kızgınsa düzey en az 1,5.
-    * Metin: olumsuzluk + öfke ipuçları (talep, suçu kuruma yükleme, ünlem, ayrılma tehdidi); dereceyi ayıran kısım.
-    Ses modeli yoksa (yalnızca metin, Gemini ya da demo modu) yalnızca metin kısmı kullanılır.
+    Çok kanallı birleştirme:
+    * Metin: BERT olumsuzluğu + değerlendirme (talep, kuruma suç yükleme, ayrılma tehdidi) + genel Türkçe öfke ipuçları.
+    * Ses (emotion2vec+): ölü bölge (OFKE_SES_ESIK) üzeri kızgınlık olasılığı + akustik uyarılma (enerji/perde/hız).
+    * İki kanal birlikte yükseldiğinde 3–4 bandına açılır; yalnızca ses tetiklendiğinde (düz ders/heyecanlı konuşma gibi
+      yanlış alarmlara karşı) akustik uyarılma ve temkinli ağırlık uygulanır.
     """
     t = an.get("transkript", "") or ""
     ps = an.get("psikoloji") or {}
@@ -150,29 +161,35 @@ def anger_score(an: dict) -> dict:
     churn = bool((la.get("kelime_ipuclari") or {}).get("churn_ifadeleri")) or an.get("churn_riski", 0) >= 0.85
     tl = _low(t)
     hits = sum(1 for p in ANGER_CUES if re.search(p, tl))
-    cue = min(1.0, 0.4 * ps.get("talep", 0) + (0.4 if ps.get("suc_yukleme") == "kurum" else 0.0)
-              + 0.15 * min(2, t.count("!")) + 0.25 * hits + (0.5 if churn else 0.0))
-    # Ya genel olumsuzluk + ipuçları, ya da tek başına güçlü öfke ipuçları (model soruyu nötr okusa bile).
-    # Ağırlıklar 14 kalibrasyon cümlesiyle (kullanıcı raporundaki gizli öfke değerleri) seçildi: ortalama hata 0,52.
-    # Olumsuzluğun payı düşük tutuldu: "anlamadım" gibi kafa karışıklığı öfke sayılmasın.
-    text01 = max(0.0, min(1.0, max(0.4 * neg + 0.5 * cue, 0.75 * cue)))
+    strong_hits = sum(1 for p in STRONG_ANGER_CUES if re.search(p, tl))
+    cue = min(1.0, 0.35 * ps.get("talep", 0) + (0.35 if ps.get("suc_yukleme") == "kurum" else 0.0)
+              + 0.12 * min(2, t.count("!")) + 0.25 * hits + 0.42 * strong_hits + (0.45 if churn else 0.0))
+    # Olumsuzluğun tek başına payı sınırlı: "anlamadım" gibi kafa karışıklığı öfke sayılmasın.
+    text01 = max(0.0, min(1.0, max(0.35 * neg + 0.60 * cue, 0.82 * cue)))
     probs = (la.get("ses_modeli") or {}).get("olasiliklar") or {}
     audio01 = None
-    level = 4 * text01
+    text_lvl = 4.0 * text01
+    level = text_lvl
     if probs and "angry" in probs:
-        # Ses KAPI olarak kullanılır: "kızgın mı?" sorusunu cevaplar, dereceyi değil. Kalibrasyon (ElevenLabs Adam,
-        # aynı cümle 5 düzeyde): sakin 0, huzursuz/bıkkın/kızgın/bağırıyor hepsi ~%100 kızgın; enerji, perde ve hız da
-        # düzeylerle sıralı artmadı. Eski birleştirme her kızgın sese ~3,2 veriyordu (huzursuz müşteri, gerçek 1,3-1,5).
-        # Ses kızgın derse en az "kızgın" (1,5) eşiği + metnin derecesinin yarısı; ses nötrse metin aynen kalır.
         p = max(0.0, min(1.0, probs.get("angry", 0.0) + 0.5 * probs.get("disgusted", 0.0)))
         audio01 = p
         esik = max(0.0, min(0.9, OFKE_SES_ESIK))
         p_eff = 0.0 if p <= esik else (p - esik) / (1.0 - esik)
-        gated = max(level, 1.5 + 0.5 * level)
-        level = level + p_eff * (gated - level)
-    level = round(min(4.0, level), 2)
+        ac_raw = (an.get("akustik") or {}).get("akustik_uyarilma")
+        ac_ar = 0.55 if ac_raw is None else max(0.0, min(1.0, float(ac_raw)))
+        audio_lvl = 4.0 * p_eff * (0.62 + 0.38 * ac_ar)
+        if p_eff > 0.15 and text_lvl >= 0.75:
+            # İki kanal da öfke görüyor: 2–4 bandında birbirini destekle
+            level = max(text_lvl, audio_lvl) + 0.35 * min(text_lvl, audio_lvl)
+        elif p_eff > 0.0:
+            # Yalnızca ses kanalı yüksek (metin nötr): yanlış alarmlara karşı temkinli ölçekle
+            level = max(text_lvl, 0.68 * audio_lvl + 0.32 * text_lvl)
+        else:
+            # Ses sakin: metin öfkesini koru ama hafifçe yumuşat (sakin alıntı/şaka etkisini frenle)
+            level = 0.88 * text_lvl
+    level = round(min(4.0, max(0.0, level)), 2)
     return {"duzey": level, "ad": OFKE_ADLARI[min(4, int(level + 0.5))], "kizgin": level >= 1.5,
-            "ses": None if audio01 is None else round(4 * audio01, 2), "metin": round(4 * text01, 2)}
+            "ses": None if audio01 is None else round(4 * audio01, 2), "metin": round(text_lvl, 2)}
 
 
 def true_anger(mood: float) -> float:

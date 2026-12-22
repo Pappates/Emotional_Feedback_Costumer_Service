@@ -32,6 +32,17 @@ background:var(--surface);color:var(--text);cursor:pointer}
 .sam .opts label:has(input:checked){border-color:var(--s1);background:var(--surface-2)}
 .small5{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}.small5 label{text-align:center;border:1px solid var(--border);border-radius:6px;padding:4px 0;cursor:pointer}
 .small5 input{display:none}.small5 label:has(input:checked){border-color:var(--s1);background:var(--surface-2);font-weight:700}
+.fast5{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0}@media(max-width:640px){.fast5{grid-template-columns:repeat(2,1fr)}}
+.fast5 button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 8px;border:2px solid var(--border);border-radius:10px;
+background:var(--surface-2);color:var(--text);cursor:pointer;font:inherit;transition:border-color .12s,transform .08s}
+.fast5 button b{font-size:22px;line-height:1.1}.fast5 button span{font-size:12px;color:var(--text-2)}
+.fast5 button:hover{border-color:var(--s1)}.fast5 button.sel{border-color:var(--s1);background:color-mix(in srgb,var(--s1) 14%,var(--surface));transform:translateY(-1px)}
+.fast5 button.sel[data-v="2"],.fast5 button.sel[data-v="3"],.fast5 button.sel[data-v="4"]{border-color:var(--neg);background:color-mix(in srgb,var(--neg) 15%,var(--surface))}
+.fast5 button.sel[data-v="0"]{border-color:var(--good);background:color-mix(in srgb,var(--good) 14%,var(--surface))}
+.pbar{height:8px;background:var(--surface-2);border-radius:99px;overflow:hidden;margin:8px 0 4px}.pbar i{display:block;height:100%;background:var(--s1);transition:width .2s}
+.kbd{display:inline-block;padding:1px 6px;border:1px solid var(--border);border-radius:5px;background:var(--surface-2);font-size:11.5px;font-family:ui-monospace,monospace}
+.modebar{display:inline-flex;gap:4px;margin-left:auto}.modebar button{padding:5px 11px;border-radius:99px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);cursor:pointer;font:inherit;font-size:12.5px}
+.modebar button.on{background:var(--s1);border-color:var(--s1);color:#fff}
 table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{padding:5px 8px;border-bottom:1px solid var(--border);text-align:left}
 td.num{text-align:right;font-variant-numeric:tabular-nums}.tw{overflow-x:auto}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.kpi{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
@@ -68,18 +79,31 @@ Kayıtlar yalnızca bu bilgisayarda (<code>data/etiket</code>) tutulur, GitHub'a
 </section>
 
 <section id="etiketle" hidden>
-  <div class="card"><div class="row"><label>Etiketleyici adı <input id="rater" size="14"></label>
-    <span class="note">Kayıtları canlandırılan duyguyu bilmeden, yalnızca duyduğunuza göre puanlayın.</span>
-    <span id="todo" class="note"></span></div></div>
+  <div class="card">
+    <div class="row">
+      <label>Etiketleyici adı <input id="rater" size="14"></label>
+      <span id="todo" class="note"></span>
+      <div class="modebar">
+        <button id="mFast" class="on" title="Yalnızca 0–4 öfke düzeyi, klavye kısayollarıyla">⚡ Hızlı Öfke (0–4)</button>
+        <button id="mFull" title="Valens, uyarılma, baskınlık, kategori ve değerlendirme boyutları">Ayrıntılı</button>
+      </div>
+    </div>
+    <div class="pbar"><i id="progFill" style="width:0%"></i></div>
+    <p class="note" style="margin:4px 0 0">Kayıtları kaynağını ve ön etiketini bilmeden, yalnızca duyduğunuza göre puanlayın.</p>
+  </div>
   <div class="card" id="rateBox"></div>
 </section>
 
 <section id="ozet" hidden>
   <div class="kpis" id="kpis"></div>
   <div class="card" style="margin-top:14px"><h2>Mevcut modeli bu sette ölç</h2>
-    <p class="note">Lokal analiz hattı (Whisper + metin modeli + ses modeli + psikolojik katman) her etiketli kayıtta çalıştırılır;
-      insan puanlarının ortalamasıyla CCC (uyum korelasyonu) ve kategori UAR hesaplanır. Aşama 2'deki her model aynı ölçümle karşılaştırılır.</p>
-    <div class="row"><button class="act" id="evalBtn">Değerlendir</button><a href="/api/etiket/csv">Etiketleri CSV indir</a></div>
+    <p class="note">Lokal analiz hattı (Whisper + metin modeli + ince ayarlı ses modeli + psikolojik katman) her etiketli kayıtta çalıştırılır;
+      insan puanlarıyla Kızgın mı? UAR, yanlış alarm oranı, yakalama, Spearman ve CCC hesaplanır.</p>
+    <div class="row">
+      <button class="act" id="evalBtn">Değerlendir</button>
+      <label class="note">En az etiketleyici: <select id="minRaters"><option value="1" selected>1 (ön ölçüm)</option><option value="2">2+</option><option value="3">3+</option></select></label>
+      <a href="/api/etiket/csv">Etiketleri CSV indir</a>
+    </div>
     <div id="evalOut"></div></div>
   <div class="card"><h2>Kayıtlar</h2><div class="tw" id="items"></div></div>
 </section>
@@ -162,6 +186,21 @@ $('upl').onchange = async e => {
 };
 
 // ---------------------------------------------------------------- etiketleme
+let RATE_MODE = store('rateMode') || 'fast';
+let SKIPPED = new Set();
+let HISTORY = [];          // geri dönülebilmesi için bu oturumda puanlanan kayıtlar [{k, ofke}]
+let CUR_ITEM = null;       // şu an ekrandaki kayıt
+let CUR_OFKE = null;       // hızlı modda seçili 0-4 değeri
+let REVISING = false;      // önceki kaydı düzeltiyor muyuz?
+
+function syncModeBtns(){
+  $('mFast').classList.toggle('on', RATE_MODE === 'fast');
+  $('mFull').classList.toggle('on', RATE_MODE === 'full');
+}
+$('mFast').onclick = () => { RATE_MODE = 'fast'; store('rateMode', 'fast'); syncModeBtns(); loadRate(); };
+$('mFull').onclick = () => { RATE_MODE = 'full'; store('rateMode', 'full'); syncModeBtns(); loadRate(); };
+syncModeBtns();
+
 function sam(name, lo, hi, title){
   return `<div class="sam"><b>${title}</b><div class="lab"><span>1 · ${lo}</span><span>5 · orta</span><span>9 · ${hi}</span></div>
     <div class="opts">${[1,2,3,4,5,6,7,8,9].map(i => `<label><input type="radio" name="${name}" value="${i}"><span>${i}</span></label>`).join('')}</div></div>`;
@@ -170,16 +209,68 @@ function five(name, title, lo, hi, def = 1){
   return `<div style="margin:8px 0"><b style="font-size:13px">${title}</b> <span class="note">(1 ${lo} … 5 ${hi})</span>
     <div class="small5">${[1,2,3,4,5].map(i => `<label><input type="radio" name="${name}" value="${i}" ${i === def ? 'checked' : ''}>${i}</label>`).join('')}</div></div>`;
 }
-async function loadRate(){
-  const rater = $('rater').value.trim(); RATER_SHOWN = rater;
-  if(!rater){ $('rateBox').innerHTML = '<p class="note">Önce etiketleyici adınızı yazın.</p>'; return; }
-  const {kayitlar} = await (await fetch('/api/etiket/kayitlar')).json();
-  const todo = kayitlar.filter(k => !k.etiketleyiciler.includes(rater)).sort((a, b) => a.etiketleyici_sayisi - b.etiketleyici_sayisi);
-  $('todo').textContent = `Sizi bekleyen: ${todo.length} / ${kayitlar.length}`;
-  if(!todo.length){ $('rateBox').innerHTML = '<p class="ok">Etiketlenecek kayıt kalmadı. Teşekkürler!</p>'; return; }
-  const k = todo[0];
-  $('rateBox').innerHTML = `<h2>Kayıt ${E(k.id)}</h2><audio controls autoplay src="${k.ses}" style="width:100%"></audio>
-    <div style="margin:10px 0 4px"><b>Öfke düzeyi</b> <span class="note">(asıl soru: müşteri ne kadar kızgın?)</span>
+
+const OFKE_LABELS = [
+  ['0', 'Sakin / nötr'],
+  ['1', 'Hafif gergin / huzursuz'],
+  ['2', 'Kızgın'],
+  ['3', 'Çok kızgın'],
+  ['4', 'Öfke patlaması'],
+];
+
+function selectFast(val){
+  CUR_OFKE = val;
+  document.querySelectorAll('.fast5 button').forEach(b => b.classList.toggle('sel', +b.dataset.v === val));
+  const btn = $('rateSave');
+  if(btn) btn.disabled = false;
+  const msg = $('rateMsg');
+  if(msg) msg.textContent = `Seçili: ${val} · ${OFKE_LABELS[val][1]} (Kaydetmek için Enter veya →)`;
+}
+
+function replayAudio(){
+  const a = $('rateAudio');
+  if(!a) return;
+  if(a.paused){ a.currentTime = 0; a.play().catch(()=>{}); } else { a.pause(); }
+}
+
+function renderItem(k, total, doneCount, preOfke = null){
+  CUR_ITEM = k;
+  CUR_OFKE = preOfke;
+  const pct = total ? Math.round(100 * doneCount / total) : 0;
+  $('progFill').style.width = pct + '%';
+  $('todo').textContent = `Puanlanan: ${doneCount} / ${total} (${pct}%)` + (REVISING ? ' · önceki kayıt düzenleniyor' : '');
+
+  if(RATE_MODE === 'fast'){
+    $('rateBox').innerHTML = `
+      <div class="row" style="justify-content:space-between;margin-top:0">
+        <h2 style="margin:0">Kayıt ${E(k.id)}</h2>
+        <button class="ghost" id="replayBtn" type="button">▶ Tekrar dinle <span class="kbd">Space</span></button>
+      </div>
+      <audio id="rateAudio" controls autoplay src="${k.ses}" style="width:100%;margin-top:8px"></audio>
+      <div style="margin-top:12px"><b>Öfke düzeyi (0–4)</b> <span class="note">Sözden çok <b>ses tonuna</b> göre puanlayın.</span></div>
+      <div class="fast5">${OFKE_LABELS.map(([v, lab]) =>
+        `<button type="button" data-v="${v}"><b>${v}</b><span>${lab}</span></button>`).join('')}</div>
+      <div class="row" style="margin-top:12px">
+        <button class="ghost" id="ratePrev" type="button" ${HISTORY.length ? '' : 'disabled'}>← Önceki</button>
+        <button class="act" id="rateSave" type="button" ${preOfke === null ? 'disabled' : ''}>Kaydet ve sonraki →</button>
+        <button class="ghost" id="rateSkip" type="button">Atla</button>
+        <span id="rateMsg" class="note"></span>
+      </div>
+      <p class="note" style="margin:10px 0 0">Kısayollar: <span class="kbd">0</span>–<span class="kbd">4</span> puan seç ·
+        <span class="kbd">Enter</span> / <span class="kbd">→</span> kaydet ve sonraki ·
+        <span class="kbd">Space</span> / <span class="kbd">R</span> dinle ·
+        <span class="kbd">←</span> önceki · <span class="kbd">S</span> atla</p>`;
+    document.querySelectorAll('.fast5 button').forEach(b => b.onclick = () => selectFast(+b.dataset.v));
+    if(preOfke !== null) selectFast(preOfke);
+    $('replayBtn').onclick = () => { const a = $('rateAudio'); if(a){ a.currentTime = 0; a.play().catch(()=>{}); } };
+    $('ratePrev').onclick = goPrev;
+    $('rateSkip').onclick = () => { SKIPPED.add(k.id); REVISING = false; loadRate(); };
+    $('rateSave').onclick = saveFast;
+    return;
+  }
+
+  $('rateBox').innerHTML = `<h2>Kayıt ${E(k.id)}</h2><audio id="rateAudio" controls autoplay src="${k.ses}" style="width:100%"></audio>
+    <div style="margin:10px 0 4px"><b>Öfke düzeyi</b> <span class="note">(asıl soru: konuşan ne kadar kızgın?)</span>
       <div class="small5" style="grid-template-columns:repeat(5,1fr)">${['0 · sakin','1 · huzursuz','2 · kızgın','3 · çok kızgın','4 · patlama'].map((l, i) =>
         `<label><input type="radio" name="ofke" value="${i}">${l}</label>`).join('')}</div></div>
     <div class="grid2"><div>
@@ -192,11 +283,12 @@ async function loadRate(){
       ${five('belirsizlik', 'Belirsizlik', 'yok', 'çok')}${five('kontrol_kaybi', 'Kontrol kaybı / çaresizlik', 'yok', 'çok')}
       ${five('haksizlik', 'Haksızlık algısı', 'yok', 'çok')}${five('guven', 'Puanlarınıza güveniniz', 'düşük', 'yüksek', 3)}
     </div></div>
-    <div class="row"><button class="act" id="rateSave">Kaydet ve sonraki</button><button class="ghost" id="rateSkip">Atla</button><span id="rateMsg" class="note"></span></div>`;
-  $('rateSkip').onclick = () => { todo.push(todo.shift()); loadRate(); };
+    <div class="row"><button class="act" id="rateSave">Kaydet ve sonraki →</button><button class="ghost" id="rateSkip">Atla</button><span id="rateMsg" class="note"></span></div>`;
+  $('rateSkip').onclick = () => { SKIPPED.add(k.id); loadRate(); };
   $('rateSave').onclick = async () => {
+    const rater = $('rater').value.trim();
     const v = n => { const x = document.querySelector(`input[name="${n}"]:checked`); return x ? +x.value : null; };
-    const body = {kayit: k.id, etiketleyici: rater, ofke: v('ofke'), valens: v('valens'), uyarilma: v('uyarilma'), baskinlik: v('baskinlik'),
+    const body = {kayit: k.id, etiketleyici: rater, hizli: false, ofke: v('ofke'), valens: v('valens'), uyarilma: v('uyarilma'), baskinlik: v('baskinlik'),
       kategori: $('kat').value, suc: $('suc').value, belirsizlik: v('belirsizlik'), kontrol_kaybi: v('kontrol_kaybi'),
       haksizlik: v('haksizlik'), guven: v('guven')};
     if(body.ofke === null || !body.valens || !body.uyarilma || !body.baskinlik){ $('rateMsg').innerHTML = '<span class="bad">Öfke düzeyini ve üç ölçeği işaretleyin.</span>'; return; }
@@ -205,36 +297,113 @@ async function loadRate(){
   };
 }
 
+let SAVING = false;
+async function saveFast(){
+  if(SAVING || !CUR_ITEM) return;
+  const rater = $('rater').value.trim();
+  if(CUR_OFKE === null){ $('rateMsg').innerHTML = '<span class="bad">Önce 0–4 arası bir puan seçin.</span>'; return; }
+  SAVING = true;
+  try{
+    await fetch('/api/etiket/puan', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({kayit: CUR_ITEM.id, etiketleyici: rater, ofke: CUR_OFKE, hizli: true})});
+    SKIPPED.delete(CUR_ITEM.id);
+    if(!REVISING || !HISTORY.length || HISTORY[HISTORY.length - 1].k.id !== CUR_ITEM.id){
+      HISTORY.push({k: CUR_ITEM, ofke: CUR_OFKE});
+    } else {
+      HISTORY[HISTORY.length - 1].ofke = CUR_OFKE;
+    }
+    REVISING = false;
+    await loadRate();
+  } finally { SAVING = false; }
+}
+
+function goPrev(){
+  if(!HISTORY.length) return;
+  const prev = HISTORY.pop();
+  REVISING = true;
+  renderItem(prev.k, LAST_TOTAL, LAST_DONE, prev.ofke);
+}
+
+let LAST_TOTAL = 0, LAST_DONE = 0;
+async function loadRate(){
+  const rater = $('rater').value.trim(); RATER_SHOWN = rater;
+  if(!rater){ CUR_ITEM = null; $('rateBox').innerHTML = '<p class="note">Önce etiketleyici adınızı yazın (ör. Alper).</p>'; return; }
+  const {kayitlar} = await (await fetch('/api/etiket/kayitlar')).json();
+  const unrated = kayitlar.filter(k => !k.etiketleyiciler.includes(rater));
+  LAST_TOTAL = kayitlar.length;
+  LAST_DONE = kayitlar.length - unrated.length;
+  let todo = unrated.filter(k => !SKIPPED.has(k.id));
+  if(!todo.length && unrated.length){ SKIPPED.clear(); todo = unrated; }
+  todo.sort((a, b) => a.etiketleyici_sayisi - b.etiketleyici_sayisi);
+  if(!todo.length){
+    CUR_ITEM = null;
+    $('progFill').style.width = '100%';
+    $('todo').textContent = `Puanlanan: ${LAST_DONE} / ${LAST_TOTAL} (%100)`;
+    $('rateBox').innerHTML = '<p class="ok">Tüm kayıtları puanladınız! Şimdi <b>3 · Uyum ve ölçüm</b> sekmesinden modeli bu sette ölçebilirsiniz.</p>';
+    return;
+  }
+  renderItem(todo[0], LAST_TOTAL, LAST_DONE, null);
+}
+
+// Hızlı Öfke Modu klavye kısayolları (otomatik geçiş yok; Enter / → ile kullanıcı geçer)
+document.addEventListener('keydown', e => {
+  if($('etiketle').hidden || RATE_MODE !== 'fast' || !CUR_ITEM) return;
+  const tag = (e.target && e.target.tagName) || '';
+  if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if(e.key >= '0' && e.key <= '4'){ e.preventDefault(); selectFast(+e.key); }
+  else if(e.key === 'Enter' || e.key === 'ArrowRight'){ e.preventDefault(); saveFast(); }
+  else if(e.key === 'ArrowLeft'){ e.preventDefault(); goPrev(); }
+  else if(e.key === ' ' || e.key === 'r' || e.key === 'R'){ e.preventDefault(); replayAudio(); }
+  else if(e.key === 's' || e.key === 'S'){ e.preventDefault(); SKIPPED.add(CUR_ITEM.id); REVISING = false; loadRate(); }
+});
+
 // ---------------------------------------------------------------- özet ve ölçüm
 const fa = x => x == null ? '–' : x.toFixed(2);
+const fp = x => x == null ? '–' : '%' + Math.round(x * 100);
 async function loadSummary(){
   const s = await (await fetch('/api/etiket/ozet')).json();
   const al = x => x == null ? '–' : `<span class="${x >= 0.667 ? 'ok' : x >= 0.4 ? '' : 'bad'}">${x.toFixed(2)}</span>`;
   $('kpis').innerHTML = [
-    ['Kayıt', s.kayit_sayisi, `${s.konusmacilar.length} konuşmacı`], ['≥3 etiketli', s.en_az_3_etiketli, `${s.etiketleyiciler.length} etiketleyici`],
-    ['Uyum · öfke', al(s.alfa.ofke), 'Krippendorff α'], ['Uyum · valens', al(s.alfa.valens), 'Krippendorff α'], ['Uyum · uyarılma', al(s.alfa.uyarilma), 'Krippendorff α'],
-    ['Uyum · baskınlık', al(s.alfa.baskinlik), 'Krippendorff α'], ['Uyum · kategori', al(s.alfa.kategori), 'α (nominal)'],
-    ['Canlandırma ↔ algı', s.hedefle_uyum == null ? '–' : '%' + Math.round(s.hedefle_uyum * 100), 'kart kategorisi = çoğunluk etiketi'],
-    ['Ön etiket ↔ insan', s.on_etiket_uyumu == null ? '–' : '%' + Math.round(s.on_etiket_uyumu * 100), 'YODAS kesitlerinde model ön etiketi'],
-    ['Kaynak', Object.entries(s.kaynaklar || {}).map(([k, v]) => `${k}: ${v}`).join(' · ') || '–', 'kendi kaydı / YODAS2'],
+    ['Kayıt', s.kayit_sayisi, `${s.konusmacilar.length} konuşmacı`],
+    ['Etiketli', s.etiketli_kayit, `≥3 etiketli: ${s.en_az_3_etiketli} · ${s.etiketleyiciler.length} kişi`],
+    ['Uyum · öfke', al(s.alfa.ofke), 'Krippendorff α (≥2 kişi)'],
+    ['Uyum · valens', al(s.alfa.valens), 'Krippendorff α'],
+    ['Uyum · uyarılma', al(s.alfa.uyarilma), 'Krippendorff α'],
+    ['Uyum · kategori', al(s.alfa.kategori), 'α (nominal)'],
+    ['Kaynak', Object.entries(s.kaynaklar || {}).map(([k, v]) => `${k}: ${v}`).join(' · ') || '–', 'gerçek insan verisi'],
   ].map(([l, v, h]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="note">${h}</div></div>`).join('');
-  $('items').innerHTML = s.kayitlar.length ? `<table><thead><tr><th>Kayıt</th><th>Konuşmacı</th><th>n</th><th>Valens</th><th>Uyarılma</th>
-    <th>Baskınlık</th><th>Kategori (çoğunluk)</th><th>Kart</th></tr></thead><tbody>${s.kayitlar.map(i => `<tr><td><a href="/etiket-ses/${i.kayit}.wav">${i.kayit}</a></td>
-    <td>${E(i.konusmaci)}</td><td class="num">${i.n}</td><td class="num">${i.valens}</td><td class="num">${i.uyarilma}</td><td class="num">${i.baskinlik}</td>
-    <td>${E(i.kategori)}</td><td>${E(i.hedef || '–')}</td></tr>`).join('')}</tbody></table>` : '<p class="note">Henüz etiketli kayıt yok.</p>';
+  $('items').innerHTML = s.kayitlar.length ? `<table><thead><tr><th>Kayıt</th><th>Kaynak</th><th>Konuşmacı</th><th>n</th><th>Öfke (0–4)</th><th>Valens</th><th>Uyarılma</th>
+    <th>Kategori</th></tr></thead><tbody>${s.kayitlar.map(i => `<tr><td><a href="/etiket-ses/${i.kayit}.wav">${i.kayit}</a></td>
+    <td>${E(i.kaynak || '–')}</td><td>${E(i.konusmaci)}</td><td class="num">${i.n}</td><td class="num"><b>${fa(i.ofke)}</b></td>
+    <td class="num">${fa(i.valens)}</td><td class="num">${fa(i.uyarilma)}</td>
+    <td>${E(i.kategori || '–')}</td></tr>`).join('')}</tbody></table>` : '<p class="note">Henüz etiketli kayıt yok.</p>';
 }
 $('evalBtn').onclick = async () => {
-  $('evalBtn').disabled = true; $('evalOut').innerHTML = '<p class="note">Çalışıyor (kayıt başına birkaç saniye)…</p>';
+  $('evalBtn').disabled = true; $('evalOut').innerHTML = '<p class="note">Çalışıyor (kayıt başına ~1–2 sn; 200 kayıtta birkaç dakika sürebilir)…</p>';
   try{
-    const r = await (await fetch('/api/etiket/degerlendir', {method: 'POST'})).json();
-    $('evalOut').innerHTML = r.n ? `<div class="kpis" style="margin-top:10px">${[['Kızgın mı? doğruluk', r.kizgin_mi_dogruluk], ['CCC · öfke', r.ccc_ofke], ['CCC · valens', r.ccc_valens], ['CCC · uyarılma', r.ccc_uyarilma],
-      ['CCC · baskınlık', r.ccc_baskinlik], ['Kategori UAR', r.kategori_uar]].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div>
-      <div class="v">${fa(v)}</div></div>`).join('')}</div><p class="note">${r.n} kayıt (en az 2 etiketleyicili). CCC: 1 = insanlarla tam uyum, 0 = ilişki yok.</p>
-      <div class="tw"><table><thead><tr><th>Kayıt</th><th>Valens insan/model</th><th>Uyarılma insan/model</th><th>Baskınlık insan/model</th>
-      <th>Kategori insan/model</th><th>Whisper</th></tr></thead><tbody>${r.satirlar.map(x => `<tr><td>${x.kayit}</td>
-      <td class="num">${fa(x.valens_insan)} / ${fa(x.valens_model)}</td><td class="num">${fa(x.uyarilma_insan)} / ${fa(x.uyarilma_model)}</td>
-      <td class="num">${fa(x.baskinlik_insan)} / ${fa(x.baskinlik_model)}</td><td class="${x.kategori_insan === x.kategori_model ? 'ok' : ''}">${E(x.kategori_insan)} / ${E(x.kategori_model)}</td>
-      <td>${E(x.transkript)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">En az 2 kişinin etiketlediği kayıt yok.</p>';
+    const minN = $('minRaters').value || '1';
+    const r = await (await fetch('/api/etiket/degerlendir?min_n=' + encodeURIComponent(minN), {method: 'POST'})).json();
+    const ses = r.ses_tek_basina || {};
+    const kSrc = Object.entries(r.kaynak_ozet || {}).map(([k, m]) =>
+      `<tr><td>${E(k)}</td><td class="num">${m.n_kizgin} / ${m.n_sakin}</td><td class="num">${fa(m.uar)}</td><td class="num">${fp(m.yakalama)}</td><td class="num">${fp(m.yanlis_alarm)}</td></tr>`).join('');
+    $('evalOut').innerHTML = r.n ? `<div class="kpis" style="margin-top:10px">${[
+      ['Kızgın mı? UAR', fa(r.kizgin_mi_uar)],
+      ['Kızgın yakalama', fp(r.kizgin_yakalama)],
+      ['Yanlış alarm (FPR)', fp(r.yanlis_alarm_orani)],
+      ['Öfke Spearman', fa(r.spearman_ofke)],
+      ['Öfke CCC', fa(r.ccc_ofke)],
+      ['Yalnız ses UAR', fa(ses.uar)],
+      ['Yalnız ses FPR', fp(ses.yanlis_alarm)],
+      ['Kızgın / Sakin', `${r.n_kizgin ?? 0} / ${r.n_sakin ?? 0}`],
+    ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('')}</div>
+      <p class="note">${r.n} kayıt (en az ${r.min_etiketleyici} etiketleyici). Eşik: insan ≥ 1,5 ↔ model ≥ 1,5 (yalnız ses: p_angry ≥ 0,50).</p>
+      ${kSrc ? `<div class="tw" style="margin:10px 0"><table><thead><tr><th>Kaynak</th><th>Kızgın / Sakin</th><th>UAR</th><th>Yakalama</th><th>Yanlış alarm (FPR)</th></tr></thead><tbody>${kSrc}</tbody></table></div>` : ''}
+      <div class="tw"><table><thead><tr><th>Kayıt</th><th>Kaynak</th><th>Öfke insan / model</th><th>Ses p(kızgın)</th><th>Whisper</th></tr></thead><tbody>${r.satirlar.map(x => {
+        const hit = (x.ofke_insan >= 1.5) === (x.ofke_model >= 1.5);
+        return `<tr><td><a href="/etiket-ses/${x.kayit}.wav">${x.kayit}</a></td><td>${E(x.kaynak)}</td>
+          <td class="num ${hit ? 'ok' : 'bad'}">${fa(x.ofke_insan)} / ${fa(x.ofke_model)}</td>
+          <td class="num">${fa(x.ses_kizgin_p)}</td><td>${E(x.transkript)}</td></tr>`;
+      }).join('')}</tbody></table></div>` : `<p class="note">En az ${minN} kişinin etiketlediği kayıt yok.</p>`;
   }catch(e){ $('evalOut').innerHTML = '<p class="bad">' + E(e.message) + '</p>'; }
   $('evalBtn').disabled = false;
 };

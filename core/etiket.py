@@ -100,16 +100,26 @@ def recordings() -> list[dict]:
 
 
 def save_rating(d: dict) -> dict:
-    row = {"kayit": d["kayit"], "etiketleyici": str(d["etiketleyici"]).strip()[:40] or "anonim",
-           "valens": int(d["valens"]), "uyarilma": int(d["uyarilma"]), "baskinlik": int(d["baskinlik"]),
-           "kategori": d["kategori"] if d.get("kategori") in KATEGORILER else "nötr",
-           "suc": d.get("suc") if d.get("suc") in SUC else "yok",
-           "belirsizlik": int(d.get("belirsizlik", 1)), "kontrol_kaybi": int(d.get("kontrol_kaybi", 1)),
-           "haksizlik": int(d.get("haksizlik", 1)), "guven": int(d.get("guven", 3)),
-           "ofke": min(4, max(0, int(d.get("ofke", 0)))),
-           "tarih": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    for k in ("valens", "uyarilma", "baskinlik"):
-        row[k] = min(9, max(1, row[k]))
+    hizli = bool(d.get("hizli")) or (d.get("valens") is None and d.get("uyarilma") is None)
+    row = {
+        "kayit": d["kayit"],
+        "etiketleyici": str(d["etiketleyici"]).strip()[:40] or "anonim",
+        "ofke": min(4, max(0, int(d.get("ofke", 0)))),
+        "hizli": hizli,
+        "tarih": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    if not hizli:
+        row.update({
+            "valens": min(9, max(1, int(d["valens"]))),
+            "uyarilma": min(9, max(1, int(d["uyarilma"]))),
+            "baskinlik": min(9, max(1, int(d["baskinlik"]))),
+            "kategori": d["kategori"] if d.get("kategori") in KATEGORILER else "nötr",
+            "suc": d.get("suc") if d.get("suc") in SUC else "yok",
+            "belirsizlik": int(d.get("belirsizlik", 1)),
+            "kontrol_kaybi": int(d.get("kontrol_kaybi", 1)),
+            "haksizlik": int(d.get("haksizlik", 1)),
+            "guven": int(d.get("guven", 3)),
+        })
     _append(PUAN, row)
     return row
 
@@ -147,24 +157,35 @@ def _sam_to_unit(x: float) -> float:
     return (x - 5) / 4
 
 
+def _mean_or_none(ps: list[dict], key: str) -> float | None:
+    vals = [p[key] for p in ps if p.get(key) is not None]
+    return round(float(np.mean(vals)), 2) if vals else None
+
+
 def summary() -> dict:
     rec = {r["id"]: r for r in recordings()}
     rat = [p for p in _latest_ratings() if p["kayit"] in rec]
     by = {}
     for p in rat:
         by.setdefault(p["kayit"], []).append(p)
-    alpha = {k: krippendorff_alpha({u: [p[k] for p in ps if k in p] for u, ps in by.items()}) for k in ("valens", "uyarilma", "baskinlik", "ofke")}
-    alpha["kategori"] = krippendorff_alpha({u: [p["kategori"] for p in ps] for u, ps in by.items()}, "nominal")
+    alpha = {k: krippendorff_alpha({u: [p[k] for p in ps if p.get(k) is not None] for u, ps in by.items()})
+             for k in ("valens", "uyarilma", "baskinlik", "ofke")}
+    alpha["kategori"] = krippendorff_alpha(
+        {u: [p["kategori"] for p in ps if p.get("kategori") is not None] for u, ps in by.items()}, "nominal")
     items = []
     for u, ps in by.items():
-        cats = [p["kategori"] for p in ps]
-        items.append({"kayit": u, "n": len(ps), **{k: round(float(np.mean([p[k] for p in ps])), 2) for k in
-                     ("valens", "uyarilma", "baskinlik", "belirsizlik", "kontrol_kaybi", "haksizlik")},
-                      "ofke": round(float(np.mean([p["ofke"] for p in ps if "ofke" in p])), 2) if any("ofke" in p for p in ps) else None,
-                      "kategori": max(set(cats), key=cats.count), "hedef": rec[u].get("hedef_kategori"),
-                      "konusmaci": rec[u]["konusmaci"]})
-    hedef_uyum = [i["kategori"] == i["hedef"] for i in items if i["hedef"]]
-    on = [(i["kategori"], rec[i["kayit"]]["on_etiket"]["kategori"]) for i in items if rec[i["kayit"]].get("on_etiket")]
+        cats = [p["kategori"] for p in ps if p.get("kategori") is not None]
+        items.append({
+            "kayit": u, "n": len(ps),
+            **{k: _mean_or_none(ps, k) for k in ("valens", "uyarilma", "baskinlik", "belirsizlik", "kontrol_kaybi", "haksizlik", "ofke")},
+            "kategori": max(set(cats), key=cats.count) if cats else None,
+            "hedef": rec[u].get("hedef_kategori"),
+            "konusmaci": rec[u]["konusmaci"],
+            "kaynak": rec[u].get("kaynak", "kayit"),
+        })
+    hedef_uyum = [i["kategori"] == i["hedef"] for i in items if i["hedef"] and i["kategori"]]
+    on = [(i["kategori"], rec[i["kayit"]]["on_etiket"]["kategori"]) for i in items
+          if i["kategori"] and rec[i["kayit"]].get("on_etiket", {}).get("kategori")]
     return {"kayit_sayisi": len(rec), "etiketli_kayit": len(by), "en_az_3_etiketli": sum(1 for v in by.values() if len(v) >= 3),
             "etiketleyiciler": sorted({p["etiketleyici"] for p in rat}), "konusmacilar": sorted({r["konusmaci"] for r in rec.values()}),
             "alfa": alpha, "hedefle_uyum": round(float(np.mean(hedef_uyum)), 3) if hedef_uyum else None,
@@ -196,32 +217,83 @@ def ccc(x, y) -> float | None:
     return round(float(2 * cov / (x.var() + y.var() + (mx - my) ** 2 + 1e-12)), 3)
 
 
-def evaluate() -> dict:
-    """Mevcut lokal analiz hattını etiketli kayıtlarda çalıştırır (en az 2 etiketleyici)."""
+def _spearman(x, y) -> float | None:
+    if len(x) < 3 or len(set(x)) < 2 or len(set(y)) < 2:
+        return None
+    from scipy.stats import spearmanr
+    r = spearmanr(x, y).correlation
+    return None if r != r else round(float(r), 3)
+
+
+def _bin_metrics(pairs: list[tuple[bool, bool]]) -> dict:
+    if not pairs:
+        return {}
+    acc = float(np.mean([a == b for a, b in pairs]))
+    pos = [b for a, b in pairs if a]
+    neg = [b for a, b in pairs if not a]
+    rec = float(np.mean(pos)) if pos else None
+    spec = float(np.mean([not b for b in neg])) if neg else None
+    fpr = (1.0 - spec) if spec is not None else None
+    uar = ((rec + spec) / 2.0) if (rec is not None and spec is not None) else None
+    return {
+        "dogruluk": round(acc, 3),
+        "uar": None if uar is None else round(uar, 3),
+        "yakalama": None if rec is None else round(rec, 3),
+        "yanlis_alarm": None if fpr is None else round(fpr, 3),
+        "n_kizgin": len(pos), "n_sakin": len(neg),
+    }
+
+
+def evaluate(min_raters: int = 1) -> dict:
+    """Mevcut lokal analiz hattını etiketli kayıtlarda çalıştırır (varsayılan: en az 1 etiketleyici)."""
     from . import emotion
     s = summary()
-    items = [i for i in s["kayitlar"] if i["n"] >= 2]
+    items = [i for i in s["kayitlar"] if i["n"] >= min_raters]
     rows = []
     for i in items:
         wav = (AUDIO / f"{i['kayit']}.wav").read_bytes()
         an = emotion.analyze_audio(wav)
         ps = an.get("psikoloji") or {}
-        rows.append({"kayit": i["kayit"], "valens_insan": _sam_to_unit(i["valens"]), "valens_model": an["valens"],
-                     "uyarilma_insan": (i["uyarilma"] - 1) / 8, "uyarilma_model": an["uyarilma"],
-                     "baskinlik_insan": _sam_to_unit(i["baskinlik"]), "baskinlik_model": ps.get("baskinlik"),
-                     "kategori_insan": i["kategori"], "kategori_model": ps.get("kategori") or an.get("duygu"),
-                     "ofke_insan": i.get("ofke"), "ofke_model": an.get("ofke"),
-                     "transkript": an.get("transkript")})
-    out = {"n": len(rows)}
+        ses_probs = ((an.get("lokal_ayrinti") or {}).get("ses_modeli") or {}).get("olasiliklar") or {}
+        rows.append({
+            "kayit": i["kayit"], "kaynak": i.get("kaynak", "kayit"), "n": i["n"],
+            "valens_insan": None if i["valens"] is None else _sam_to_unit(i["valens"]), "valens_model": an["valens"],
+            "uyarilma_insan": None if i["uyarilma"] is None else (i["uyarilma"] - 1) / 8, "uyarilma_model": an["uyarilma"],
+            "baskinlik_insan": None if i["baskinlik"] is None else _sam_to_unit(i["baskinlik"]), "baskinlik_model": ps.get("baskinlik"),
+            "kategori_insan": i["kategori"], "kategori_model": ps.get("kategori") or an.get("duygu"),
+            "ofke_insan": i.get("ofke"), "ofke_model": an.get("ofke"),
+            "ses_kizgin_p": ses_probs.get("angry"),
+            "transkript": an.get("transkript"),
+        })
+    out = {"n": len(rows), "min_etiketleyici": min_raters}
     for k in ("ofke", "valens", "uyarilma", "baskinlik"):
         pairs = [(r[f"{k}_insan"], r[f"{k}_model"]) for r in rows if r[f"{k}_model"] is not None and r[f"{k}_insan"] is not None]
         out[f"ccc_{k}"] = ccc(*zip(*pairs)) if len(pairs) >= 3 else None
+    of_pairs = [(r["ofke_insan"], r["ofke_model"]) for r in rows if r["ofke_insan"] is not None and r["ofke_model"] is not None]
+    out["spearman_ofke"] = _spearman(*zip(*of_pairs)) if len(of_pairs) >= 3 else None
     ang = [(r["ofke_insan"] >= 1.5, r["ofke_model"] >= 1.5) for r in rows if r["ofke_insan"] is not None and r["ofke_model"] is not None]
-    if ang:   # toplantı hedefi: kızgın mı normal mi (ikili doğruluk, 1,5 eşiği)
-        out["kizgin_mi_dogruluk"] = round(float(np.mean([a == b for a, b in ang])), 3)
-    cats = sorted({r["kategori_insan"] for r in rows})
+    bm = _bin_metrics(ang)
+    if bm:
+        out["kizgin_mi_dogruluk"] = bm["dogruluk"]
+        out["kizgin_mi_uar"] = bm["uar"]
+        out["kizgin_yakalama"] = bm["yakalama"]
+        out["yanlis_alarm_orani"] = bm["yanlis_alarm"]
+        out["n_kizgin"], out["n_sakin"] = bm["n_kizgin"], bm["n_sakin"]
+    # Yalnızca ses modeli (e2v_ince.pt, metinsiz, 0.5 eşiğiyle)
+    ses_ang = [(r["ofke_insan"] >= 1.5, r["ses_kizgin_p"] >= 0.5) for r in rows
+               if r["ofke_insan"] is not None and r["ses_kizgin_p"] is not None]
+    out["ses_tek_basina"] = _bin_metrics(ses_ang)
+    # Kaynak bazında kırılım (yodas2 vs fleurs_tr vs kendi kaydı)
+    kaynak_ozet = {}
+    for src in sorted({r["kaynak"] for r in rows}):
+        sub = [r for r in rows if r["kaynak"] == src and r["ofke_insan"] is not None and r["ofke_model"] is not None]
+        if sub:
+            kaynak_ozet[src] = _bin_metrics([(r["ofke_insan"] >= 1.5, r["ofke_model"] >= 1.5) for r in sub])
+    out["kaynak_ozet"] = kaynak_ozet
+    cat_rows = [r for r in rows if r["kategori_insan"] is not None]
+    cats = sorted({r["kategori_insan"] for r in cat_rows})
     if cats:
-        recall = [np.mean([r["kategori_model"] == c for r in rows if r["kategori_insan"] == c]) for c in cats]
+        recall = [np.mean([r["kategori_model"] == c for r in cat_rows if r["kategori_insan"] == c]) for c in cats]
         out["kategori_uar"] = round(float(np.mean(recall)), 3)
     out["satirlar"] = rows
     return out
