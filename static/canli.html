@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duygu Avcısı · Canlı Gerçek Ses Demosu</title>
+<script src="/static/vendor/chart.umd.js"></script>
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f4f3f0; --surface:#fcfcfb; --surface-2:#efeeea; --border:#dedcd6;
+  --text:#0b0b0b; --text-2:#52514e; --muted:#8a8984;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
+  --neg:#e34948; --warn:#eda100; --good:#1baf7a;
+  --cust:#fbe9df; --agent:#e3eefb;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme: dark;
+    --bg:#121211; --surface:#1a1a19; --surface-2:#242422; --border:#33332f;
+    --text:#f0efec; --text-2:#c3c2b7; --muted:#8d8c84;
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70;
+    --neg:#e66767; --warn:#c98500; --good:#199e70;
+    --cust:#3a2519; --agent:#17283d;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 20px 10px;display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;border-bottom:1px solid var(--border);background:var(--surface)}
+h1{font-size:21px;margin:0}
+.sub{color:var(--text-2);font-size:13.5px}
+.badge{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid var(--border);color:var(--text-2);background:var(--surface-2)}
+header nav{margin-left:auto;display:flex;gap:12px;font-size:13px}
+header nav a{color:var(--s1);text-decoration:none}
+header nav a:hover{text-decoration:underline}
+
+main{display:grid;grid-template-columns:minmax(320px,0.95fr) minmax(0,1.25fr);gap:16px;padding:16px 20px;max-width:1440px;margin:0 auto}
+@media(max-width:980px){main{grid-template-columns:1fr;padding:12px 14px}}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.card h2{font-size:12.5px;margin:0 0 10px;color:var(--text-2);text-transform:uppercase;letter-spacing:.05em}
+
+.mic-area{display:flex;flex-direction:column;gap:10px}
+.mic-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{font:inherit;padding:9px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;transition:transform .08s,opacity .15s}
+button:hover:not(:disabled){opacity:.9}
+button:active:not(:disabled){transform:scale(.98)}
+button:disabled{opacity:.45;cursor:default}
+button.mic-btn{background:var(--s1);color:#fff;border-color:transparent;font-weight:600;padding:12px 20px;font-size:15px;display:inline-flex;align-items:center;gap:8px}
+button.mic-btn.rec{background:var(--neg);animation:pulse 1.1s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(227,73,72,.45)}50%{box-shadow:0 0 0 10px rgba(227,73,72,0)}}
+.meter{height:10px;background:var(--surface-2);border-radius:99px;overflow:hidden;border:1px solid var(--border)}
+.meter-fill{height:100%;width:0;background:linear-gradient(90deg,var(--good),var(--warn),var(--neg));transition:width .06s linear}
+.status-line{font-size:12.5px;color:var(--text-2);min-height:18px}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer}
+.samples{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:6px}
+.sample-btn{text-align:left;padding:8px 10px;border-radius:9px;background:var(--surface-2)}
+.sample-btn b{display:block;font-size:13px}
+.sample-btn span{font-size:11.5px;color:var(--text-2)}
+
+#feed{max-height:430px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;min-height:160px}
+.msg{padding:10px 12px;border-radius:11px;font-size:13.5px}
+.msg.user{background:var(--cust);border-top-left-radius:3px}
+.msg.agent{background:var(--agent);border-top-right-radius:3px}
+.msg .who{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--text-2);font-weight:600;margin-bottom:4px}
+.msg audio{width:100%;height:30px;margin-top:6px}
+.empty{color:var(--muted);text-align:center;margin:auto;padding:24px 8px;font-size:13px}
+
+/* Right panel: Big Anger Gauge */
+.gauge-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.gauge-num{font-size:44px;font-weight:750;font-variant-numeric:tabular-nums;line-height:1}
+.gauge-num small{font-size:17px;font-weight:500;color:var(--muted)}
+.gauge-tag{font-size:15px;font-weight:650;padding:4px 12px;border-radius:99px;border:1px solid var(--border);background:var(--surface-2)}
+.gauge-track{position:relative;height:16px;border-radius:99px;margin:12px 0 6px;background:linear-gradient(90deg,#1baf7a 0%,#6cc04a 25%,#eda100 50%,#eb6834 75%,#e34948 100%)}
+.gauge-pin{position:absolute;top:-4px;width:6px;height:24px;border-radius:3px;background:var(--text);box-shadow:0 0 0 2px var(--surface);transform:translateX(-50%);left:0%;transition:left .35s ease}
+.gauge-scale{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.sub-scores{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.pill{font-size:12px;padding:3px 9px;border-radius:99px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2)}
+.pill b{color:var(--text)}
+
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media(max-width:650px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
+.kpi .l{font-size:11.5px;color:var(--text-2)}
+.kpi .v{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+.kpi .h{font-size:11.5px;color:var(--muted)}
+
+.split2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:680px){.split2{grid-template-columns:1fr}}
+.bar-row{display:grid;grid-template-columns:84px 1fr 44px;gap:8px;align-items:center;font-size:12.5px;margin:5px 0}
+.bar-bg{height:10px;background:var(--surface-2);border-radius:99px;overflow:hidden}
+.bar-fg{height:100%;border-radius:99px;background:var(--s1);transition:width .35s ease}
+.bar-fg.ang{background:var(--neg)}
+.bar-fg.pos{background:var(--good)}
+.bar-fg.warn{background:var(--warn)}
+.bar-pct{text-align:right;font-variant-numeric:tabular-nums;color:var(--text-2)}
+
+.coach{padding:11px 13px;border-radius:10px;background:var(--surface-2);border-left:4px solid var(--s1);font-size:13.5px}
+.coach.high{border-left-color:var(--neg)}
+.chartbox{position:relative;height:170px}
+.kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-radius:4px;font-size:11px;background:var(--surface-2)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Duygu Avcısı · Canlı Ses Testi</h1>
+  <span class="sub">Gerçek mikrofon veya ses kaydıyla anlık çok-kanallı öfke analizi</span>
+  <span class="badge" id="modelBadge">Yükleniyor…</span>
+  <nav>
+    <a href="/">Simülasyon</a>
+    <a href="/etiket">Etiketleme</a>
+    <a href="/raporlar">Raporlar</a>
+  </nav>
+</header>
+
+<main>
+  <section class="col">
+    <div class="card mic-area">
+      <h2>1. Gerçek Ses Girişi</h2>
+      <div class="mic-row">
+        <button class="mic-btn" id="micBtn" type="button">● Mikrofonla Konuş</button>
+        <label style="cursor:pointer">
+          <input type="file" id="fileIn" accept="audio/*" hidden>
+          <button type="button" id="fileBtn">Ses dosyası yükle</button>
+        </label>
+        <button type="button" id="resetBtn" title="Konuşma geçmişini ve grafiği sıfırla">Sıfırla</button>
+      </div>
+      <div class="meter"><div class="meter-fill" id="lvl"></div></div>
+      <div class="mic-row" style="justify-content:space-between">
+        <label class="chk"><input type="checkbox" id="wantReply" checked> Asistan sesli yanıt üretsin (ElevenLabs Pro)</label>
+        <span class="sub" id="recTimer" style="font-variant-numeric:tabular-nums">0.0 sn</span>
+      </div>
+      <div class="status-line" id="statusLine">Konuşmak için butona bas veya <span class="kbd">Space</span> tuşunu kullan; durdurunca analiz otomatik başlar.</div>
+    </div>
+
+    <div class="card">
+      <h2>Demo Güvencesi · Hazır Gerçek İnsan Örnekleri</h2>
+      <div class="sub" style="font-size:12px;margin-bottom:6px">Tek tıkla donmuş gerçek insan kaydını çalar ve canlı analiz eder:</div>
+      <div class="samples" id="samplesBox"><span class="sub">Örnekler yükleniyor…</span></div>
+    </div>
+
+    <div class="card" style="flex:1;display:flex;flex-direction:column">
+      <h2>Konuşma Akışı</h2>
+      <div id="feed"><div class="empty">Henüz ses gönderilmedi. Mikrofonla bir cümle söyle ya da yukarıdan gerçek insan örneği seç.</div></div>
+    </div>
+  </section>
+
+  <section class="col">
+    <div class="card">
+      <h2>Anlık Öfke Düzeyi (Çok-Kanallı Füzyon: Ses + BERTurk-8 + Psikoloji)</h2>
+      <div class="gauge-top">
+        <div class="gauge-num" id="gNum">–<small> / 4.00</small></div>
+        <div class="gauge-tag" id="gTag">Bekleniyor</div>
+      </div>
+      <div class="gauge-track"><div class="gauge-pin" id="gPin"></div></div>
+      <div class="gauge-scale"><span>0 · sakin</span><span>1 · huzursuz</span><span>2 · kızgın</span><span>3 · çok kızgın</span><span>4 · patlama</span></div>
+      <div class="sub-scores" id="subScores">
+        <span class="pill">Ses skoru: <b>–</b></span>
+        <span class="pill">Metin skoru: <b>–</b></span>
+        <span class="pill">İşlem süresi: <b>–</b></span>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="l">Valens</div><div class="v" id="kVal">–</div><div class="h" id="kEmo">&nbsp;</div></div>
+      <div class="kpi"><div class="l">Uyarılma</div><div class="v" id="kAr">–</div><div class="h" id="kAc">&nbsp;</div></div>
+      <div class="kpi"><div class="l">Churn riski</div><div class="v" id="kChurn">–</div><div class="h" id="kKonu">&nbsp;</div></div>
+      <div class="kpi"><div class="l">Psikoloji</div><div class="v" id="kPs" style="font-size:16px;padding-top:4px">–</div><div class="h" id="kSuc">&nbsp;</div></div>
+    </div>
+
+    <div class="split2">
+      <div class="card">
+        <h2>Ses Duygu Modeli (e2v_ince)</h2>
+        <div id="serBars"><span class="sub">Henüz analiz yok</span></div>
+        <div class="sub-scores" id="acPills"></div>
+      </div>
+      <div class="card">
+        <h2>Metin Duygu Modeli (BERTurk-8)</h2>
+        <div id="txtBars"><span class="sub">Henüz analiz yok</span></div>
+        <div class="sub-scores" id="txtPills"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Önerilen Operatör Yaklaşımı</h2>
+      <div class="coach" id="coachBox">Bir ses kaydı analiz edildiğinde psikolojik değerlendirmeye göre strateji önerisi burada görünür.</div>
+    </div>
+
+    <div class="card">
+      <h2>Tur Bazlı Öfke Seyri (0–4)</h2>
+      <div class="chartbox"><canvas id="trendChart"></canvas></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SESSION_ID = 'canli_' + Math.random().toString(36).slice(2, 9);
+let REC = null, BUSY = false, TURN = 0;
+
+// Chart.js live trend
+const trendChart = new Chart($('trendChart'), {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [
+      {label: 'Birleşik Öfke (0–4)', data: [], borderColor: '#e34948', backgroundColor: 'rgba(227,73,72,.12)', tension: .25, fill: true, pointRadius: 4},
+      {label: 'Ses Skoru', data: [], borderColor: '#2a78d6', borderDash: [5,4], tension: .25, pointRadius: 3},
+      {label: 'Metin Skoru', data: [], borderColor: '#eda100', borderDash: [3,3], tension: .25, pointRadius: 3},
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    scales: { y: { min: 0, max: 4, ticks: { stepSize: 1 } } },
+    plugins: { legend: { labels: { boxWidth: 14, font: { size: 11 } } } }
+  }
+});
+
+// Encode Float32 PCM chunks to 16 kHz mono PCM16 WAV
+function encodeWav(chunks, sr){
+  const n = chunks.reduce((a, c) => a + c.length, 0);
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0,'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8,'WAVE'); w(12,'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36,'data'); v.setUint32(40, n * 2, true);
+  let o = 44;
+  for(const c of chunks) for(let i = 0; i < c.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 32767, true);
+  return new Blob([buf], {type: 'audio/wav'});
+}
+
+function resampleLinear(samples, fromSr, toSr){
+  if(fromSr === toSr) return samples;
+  const ratio = fromSr / toSr, len = Math.max(1, Math.round(samples.length / ratio));
+  const out = new Float32Array(len);
+  for(let i = 0; i < len; i++){
+    const idx = i * ratio, i0 = Math.floor(idx), i1 = Math.min(samples.length - 1, i0 + 1), frac = idx - i0;
+    out[i] = samples[i0] * (1 - frac) + samples[i1] * frac;
+  }
+  return out;
+}
+
+async function startMic(){
+  if(BUSY) return;
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: false}});
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    const chunks = [], t0 = Date.now();
+    proc.onaudioprocess = e => {
+      const d = e.inputBuffer.getChannelData(0);
+      chunks.push(new Float32Array(d));
+      let m = 0; for(const x of d) m = Math.max(m, Math.abs(x));
+      $('lvl').style.width = Math.min(100, m * 150) + '%';
+      $('recTimer').textContent = ((Date.now() - t0) / 1000).toFixed(1) + ' sn';
+      if(Date.now() - t0 > 20000) stopMicAndAnalyze();
+    };
+    src.connect(proc); proc.connect(ctx.destination);
+    REC = {stream, ctx, proc, chunks, sr: ctx.sampleRate};
+    $('micBtn').textContent = '■ Durdur ve Analiz Et';
+    $('micBtn').classList.add('rec');
+    $('statusLine').textContent = 'Dinliyorum… Konuşman bitince tekrar bas (veya Space).';
+  }catch(e){
+    $('statusLine').innerHTML = '<b style="color:var(--neg)">Mikrofon açılamadı:</b> ' + E(e.message) + ' (adres http://localhost:8000 olmalı ve tarayıcı izni verilmeli).';
+  }
+}
+
+async function stopMicAndAnalyze(){
+  if(!REC) return;
+  const r = REC; REC = null;
+  r.proc.disconnect(); r.stream.getTracks().forEach(t => t.stop()); r.ctx.close();
+  $('micBtn').textContent = '● Mikrofonla Konuş';
+  $('micBtn').classList.remove('rec');
+  $('lvl').style.width = '0';
+  const total = r.chunks.reduce((a, c) => a + c.length, 0);
+  const merged = new Float32Array(total);
+  let off = 0; for(const c of r.chunks){ merged.set(c, off); off += c.length; }
+  const pcm16k = resampleLinear(merged, r.sr, 16000);
+  if(pcm16k.length < 3200){ $('statusLine').textContent = 'Kayıt çok kısa, en az yarım saniye konuşun.'; return; }
+  await sendWav(encodeWav([pcm16k], 16000), 'Mikrofon');
+}
+
+$('micBtn').onclick = () => REC ? stopMicAndAnalyze() : startMic();
+$('fileBtn').onclick = () => $('fileIn').click();
+$('fileIn').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if(!f || BUSY) return;
+  $('statusLine').textContent = `Ses dosyası dönüştürülüyor (${f.name})…`;
+  try{
+    const arr = await f.arrayBuffer();
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const decoded = await ctx.decodeAudioData(arr);
+    const ch0 = decoded.getChannelData(0);
+    const pcm16k = resampleLinear(ch0, decoded.sampleRate, 16000);
+    ctx.close();
+    await sendWav(encodeWav([pcm16k], 16000), f.name);
+  }catch(err){
+    $('statusLine').innerHTML = '<b style="color:var(--neg)">Dosya okunamadı:</b> ' + E(err.message);
+  }
+};
+
+document.addEventListener('keydown', e => {
+  if(e.code === 'Space' && !['INPUT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName)){
+    e.preventDefault();
+    if(!BUSY) REC ? stopMicAndAnalyze() : startMic();
+  }
+});
+
+function setBusy(on, msg){
+  BUSY = on;
+  $('micBtn').disabled = on;
+  $('fileBtn').disabled = on;
+  document.querySelectorAll('.sample-btn').forEach(b => b.disabled = on);
+  if(msg) $('statusLine').textContent = msg;
+}
+
+async function fetchAssistantReply(analiz){
+  $('statusLine').textContent = 'Asistan yanıtı ve ElevenLabs sesi üretiliyor…';
+  try{
+    const res = await fetch('/api/canli/yanit?oturum=' + encodeURIComponent(SESSION_ID), {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(analiz)
+    });
+    const d = await res.json();
+    if(res.ok && d.asistan){
+      appendAssistant(d.asistan);
+      $('statusLine').textContent = `Tamamlandı · Yanıt: ${d.asistan.llm_ms ?? '–'} ms · Ses: ${d.asistan.tts_ms ?? '–'} ms (${d.asistan.tts_motor || 'TTS'})`;
+    }
+  }catch(err){
+    $('statusLine').innerHTML = '<b style="color:var(--neg)">Yanıt hatası:</b> ' + E(err.message);
+  }
+}
+
+async function sendWav(blob, kaynak){
+  setBusy(true, 'Analiz ediliyor (Whisper + emotion2vec+ + BERTurk-8)…');
+  try{
+    const q = new URLSearchParams({cevap: '0', oturum: SESSION_ID});
+    const res = await fetch('/api/canli/analiz?' + q, {method: 'POST', body: blob, headers: {'Content-Type': 'audio/wav'}});
+    const data = await res.json();
+    if(!res.ok) throw new Error(data.detail || data.hata || res.statusText);
+    renderResult(data, kaynak);
+    if($('wantReply').checked && (data.analiz?.transkript || '').trim()){
+      await fetchAssistantReply(data.analiz);
+    } else {
+      $('statusLine').textContent = `Analiz tamamlandı (${data.ms} ms). Yeni cümle için tekrar konuşabilirsin.`;
+    }
+    setBusy(false);
+  }catch(err){
+    setBusy(false);
+    $('statusLine').innerHTML = '<b style="color:var(--neg)">Hata:</b> ' + E(err.message);
+  }
+}
+
+async function runSample(s){
+  if(BUSY) return;
+  setBusy(true, `Gerçek insan örneği analiz ediliyor (${s.etiket})…`);
+  try{
+    const q = new URLSearchParams({cevap: '0', oturum: SESSION_ID});
+    const res = await fetch(`/api/canli/ornek/${s.id}?` + q, {method: 'POST'});
+    const data = await res.json();
+    if(!res.ok) throw new Error(data.detail || data.hata || res.statusText);
+    renderResult(data, `Gerçek Örnek · ${s.etiket}`, !$('wantReply').checked);
+    if($('wantReply').checked && (data.analiz?.transkript || '').trim()){
+      await fetchAssistantReply(data.analiz);
+    } else {
+      $('statusLine').textContent = `Örnek analiz tamamlandı (${data.ms} ms).`;
+    }
+    setBusy(false);
+  }catch(err){
+    setBusy(false);
+    $('statusLine').innerHTML = '<b style="color:var(--neg)">Hata:</b> ' + E(err.message);
+  }
+}
+
+const SER_NAMES = {angry: 'Öfke', neutral: 'Nötr', happy: 'Mutluluk', sad: 'Üzüntü', disgusted: 'Tiksinti', fearful: 'Korku'};
+
+function renderBars(el, pairs, angryKeys){
+  if(!pairs.length){ el.innerHTML = '<span class="sub">Veri yok</span>'; return; }
+  el.innerHTML = pairs.map(([k, p]) => {
+    const pct = Math.round(p * 100);
+    const cls = angryKeys.includes(k) ? 'ang' : (k === 'mutluluk' || k === 'happy' || k === 'sevgi') ? 'pos' : (k === 'üzüntü' || k === 'sad' || k === 'korku') ? 'warn' : '';
+    return `<div class="bar-row"><span>${E(SER_NAMES[k] || k)}</span><div class="bar-bg"><div class="bar-fg ${cls}" style="width:${pct}%"></div></div><span class="bar-pct">%${pct}</span></div>`;
+  }).join('');
+}
+
+function angerColor(v){
+  if(v >= 3.0) return '#e34948';
+  if(v >= 2.0) return '#eb6834';
+  if(v >= 1.5) return '#eda100';
+  if(v >= 0.8) return '#8fb838';
+  return '#1baf7a';
+}
+
+function renderResult(data, kaynak, autoplayUser = false){
+  const an = data.analiz || {};
+  const od = an.ofke_detay || {};
+  const ps = an.psikoloji || {};
+  const ac = an.akustik || {};
+  const la = an.lokal_ayrinti || {};
+  const ofke = Number(an.ofke ?? 0);
+
+  // Gauge
+  $('gNum').innerHTML = `${ofke.toFixed(2)}<small> / 4.00</small>`;
+  $('gNum').style.color = angerColor(ofke);
+  $('gTag').textContent = (od.ad || '–').toUpperCase();
+  $('gTag').style.borderColor = angerColor(ofke);
+  $('gPin').style.left = Math.max(0, Math.min(100, (ofke / 4) * 100)) + '%';
+  $('subScores').innerHTML = `
+    <span class="pill">Ses skoru: <b>${od.ses != null ? od.ses.toFixed(2) : '–'}</b></span>
+    <span class="pill">Metin skoru: <b>${od.metin != null ? od.metin.toFixed(2) : '–'}</b></span>
+    <span class="pill">İşlem: <b>${data.ms} ms</b></span>`;
+
+  // KPIs
+  $('kVal').textContent = (an.valens >= 0 ? '+' : '') + Number(an.valens ?? 0).toFixed(2);
+  $('kEmo').textContent = an.duygu || '–';
+  $('kAr').textContent = Number(an.uyarilma ?? 0).toFixed(2);
+  $('kAc').textContent = ac.akustik_uyarilma != null ? `akustik: ${ac.akustik_uyarilma}` : '–';
+  $('kChurn').textContent = '%' + Math.round(Number(an.churn_riski ?? 0) * 100);
+  $('kKonu').textContent = (an.konu || 'diger').replace('_', ' ');
+  $('kPs').textContent = ps.kategori || '–';
+  $('kSuc').textContent = `suç: ${ps.suc_yukleme || '–'} · baskınlık: ${ps.baskinlik ?? '–'}`;
+
+  // SER bars
+  const serProbs = (la.ses_modeli || {}).olasiliklar || {};
+  const serPairs = Object.entries(serProbs).sort((a, b) => b[1] - a[1]);
+  renderBars($('serBars'), serPairs, ['angry', 'disgusted']);
+  $('acPills').innerHTML = [
+    ac.enerji_db != null ? `<span class="pill">Enerji: <b>${ac.enerji_db} dB</b></span>` : '',
+    ac.perde_hz != null ? `<span class="pill">Perde: <b>${ac.perde_hz} Hz</b></span>` : '',
+    ac.konusma_hizi != null ? `<span class="pill">Hız: <b>${ac.konusma_hizi} kel/sn</b></span>` : '',
+    ac.sure_sn != null ? `<span class="pill">Süre: <b>${ac.sure_sn} sn</b></span>` : '',
+  ].join('');
+
+  // BERTurk-8 bars
+  const te = la.metin_duygu_modeli || {};
+  const teProbs = te.olasiliklar || {};
+  const tePairs = Object.entries(teProbs).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  renderBars($('txtBars'), tePairs, ['öfke', 'tiksinti', 'anger', 'disgust']);
+  $('txtPills').innerHTML = `
+    <span class="pill">BERTurk öfke: <b>%${Math.round((te.ofke_olasilik || 0) * 100)}</b></span>
+    <span class="pill">Metin valensi: <b>${la.valens_metin != null ? (la.valens_metin >= 0 ? '+' : '') + la.valens_metin : '–'}</b></span>`;
+
+  // Coaching card
+  const coach = $('coachBox');
+  coach.className = 'coach' + (ofke >= 1.5 ? ' high' : '');
+  coach.innerHTML = ps.oneri
+    ? `<b>Strateji: ${E(ps.oneri_strateji || '–')}</b><br>${E(ps.oneri)}<br><span class="sub" style="font-size:12px">Gerekçe: ${E(ps.gerekce || '–')}</span>`
+    : `<b>Durum sakin / dengeli</b><br>Belirgin öfke veya haksızlık sinyali yok; net ve nazik bilgi akışıyla devam edilebilir.`;
+
+  // Feed
+  TURN++;
+  const feed = $('feed');
+  if(TURN === 1) feed.innerHTML = '';
+  const uDiv = document.createElement('div');
+  uDiv.className = 'msg user';
+  uDiv.innerHTML = `
+    <div class="who"><span>#${TURN} · ${E(kaynak)}</span><span style="color:${angerColor(ofke)}">Öfke ${ofke.toFixed(2)} (${E(od.ad || '')})</span></div>
+    <div>${E(an.transkript || '(konuşma algılanamadı)')}</div>
+    ${data.ses ? `<audio controls ${autoplayUser && !data.asistan ? 'autoplay' : ''} src="${data.ses}"></audio>` : ''}`;
+  feed.appendChild(uDiv);
+
+  if(data.asistan) appendAssistant(data.asistan);
+  feed.scrollTop = feed.scrollHeight;
+
+  // Trend chart
+  trendChart.data.labels.push('Tur ' + TURN);
+  trendChart.data.datasets[0].data.push(ofke);
+  trendChart.data.datasets[1].data.push(od.ses != null ? od.ses : null);
+  trendChart.data.datasets[2].data.push(od.metin != null ? od.metin : null);
+  trendChart.update();
+}
+
+function appendAssistant(a){
+  const feed = $('feed');
+  const aDiv = document.createElement('div');
+  aDiv.className = 'msg agent';
+  const timings = [
+    a.llm_ms != null ? `LLM ${a.llm_ms} ms` : '',
+    a.tts_ms != null ? `Ses ${a.tts_ms} ms` : '',
+    a.tts_motor || ''
+  ].filter(Boolean).join(' · ');
+  aDiv.innerHTML = `
+    <div class="who"><span>Asistan · ${E(a.strateji)}</span><span>${E(a.ton)}</span></div>
+    <div>${E(a.cevap)}</div>
+    ${timings ? `<div class="sub" style="font-size:11px;margin-top:4px">${E(timings)}</div>` : ''}
+    ${a.ses ? `<audio controls autoplay src="${a.ses}"></audio>` : ''}`;
+  feed.appendChild(aDiv);
+  feed.scrollTop = feed.scrollHeight;
+}
+
+$('resetBtn').onclick = async () => {
+  await fetch('/api/canli/sifirla?oturum=' + encodeURIComponent(SESSION_ID), {method: 'POST'});
+  TURN = 0;
+  $('feed').innerHTML = '<div class="empty">Oturum sıfırlandı. Yeni bir ses kaydı gönderebilirsiniz.</div>';
+  trendChart.data.labels = [];
+  trendChart.data.datasets.forEach(d => d.data = []);
+  trendChart.update();
+  $('statusLine').textContent = 'Oturum sıfırlandı.';
+};
+
+async function init(){
+  try{
+    const info = await (await fetch('/api/info')).json();
+    const st = info.lokal_durum || {};
+    $('modelBadge').textContent = info.mod === 'lokal'
+      ? `${info.metin_modeli} · ${info.tts_modeli} · e2v_ince + BERTurk-8`
+      : info.mod.toUpperCase();
+  }catch(_){}
+  try{
+    const d = await (await fetch('/api/canli/ornekler')).json();
+    const box = $('samplesBox');
+    if(!d.ornekler || !d.ornekler.length){
+      box.innerHTML = '<span class="sub">Hazır örnek bulunamadı.</span>';
+      return;
+    }
+    box.innerHTML = '';
+    for(const s of d.ornekler){
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'sample-btn';
+      b.innerHTML = `<b>▶ ${E(s.etiket)}</b><span>${E(s.aciklama)}</span>`;
+      b.onclick = () => runSample(s);
+      box.appendChild(b);
+    }
+  }catch(_){}
+}
+init();
+</script>
+</body>
+</html>

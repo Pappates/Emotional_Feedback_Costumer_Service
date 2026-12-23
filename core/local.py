@@ -107,12 +107,19 @@ ELEVEN_SEED = os.getenv("ELEVEN_SEED", "").strip()
 ELEVEN_VOICES = {"Fenrir": os.getenv("ELEVEN_ERKEK_SES", "pNInz6obpgDQGcFmaJgB"),   # Adam (hazır ses)
                  "Puck": os.getenv("ELEVEN_ERKEK_SES", "pNInz6obpgDQGcFmaJgB"),
                  "Leda": os.getenv("ELEVEN_KADIN_SES", ""), "Kore": os.getenv("ELEVEN_KADIN_SES", "")}
+# Asistan (operatör) sesi: ELEVENLABS_API_KEY tanımlıysa varsayılan olarak hızlı ElevenLabs Pro (eleven_turbo_v2_5, ~0.9 sn)
+# kullanılır; anahtar yoksa veya LOKAL_ASISTAN_TTS=piper verilirse yerel Piper'a düşer.
+AGENT_TTS_ENGINE = os.getenv("LOKAL_ASISTAN_TTS", "elevenlabs" if ELEVEN_KEY else "piper").strip().lower()
+AGENT_ELEVEN_MODEL = os.getenv("ELEVEN_ASISTAN_MODEL", "eleven_turbo_v2_5").strip() or "eleven_turbo_v2_5"
+AGENT_ELEVEN_VOICE = (os.getenv("ELEVEN_ASISTAN_SES", "").strip()
+                      or ELEVEN_VOICES.get("Leda") or ELEVEN_VOICES.get("Fenrir") or "EXAVITQu4vr4xnSDxMaL")
 ELEVEN_USED = {"karakter": 0, "kapali": False}
 
 
-def _eleven_tag(style: str) -> str:
+def _eleven_tag(style: str, model_id: str | None = None) -> str:
     """Müşterinin ruh hali tonlaması (catalog.mood_delivery) -> eleven_v3 ses etiketi."""
-    if "v3" not in ELEVEN_MODEL.lower():   # v2 gibi modeller [angry] etiketini sesli okur
+    mdl = (model_id or ELEVEN_MODEL).lower()
+    if "v3" not in mdl:   # v2 / turbo / flash modelleri [angry] etiketini sesli okur
         return ""
     s = style.lower()
     for key, tag in (("angry", "[angry]"), ("irritated", "[frustrated]"), ("tired", "[sighs]"),
@@ -122,8 +129,9 @@ def _eleven_tag(style: str) -> str:
     return ""
 
 
-def _eleven_stability() -> float:
-    if "v3" in ELEVEN_MODEL.lower():
+def _eleven_stability(model_id: str | None = None) -> float:
+    mdl = (model_id or ELEVEN_MODEL).lower()
+    if "v3" in mdl:
         return min((0.0, 0.5, 1.0), key=lambda x: abs(x - ELEVEN_STABILITY))
     return max(0.0, min(1.0, ELEVEN_STABILITY))
 
@@ -135,17 +143,18 @@ def _eleven_seed(voice_id: str) -> int:
     return zlib.crc32(voice_id.encode("utf-8")) & 0x7FFFFFFF
 
 
-def eleven_tts(text: str, style: str, voice_id: str) -> bytes | None:
-    """ElevenLabs ile müşteri sesi (16 kHz WAV). Hata ya da kota sorununda None döner, çağıran Piper'a düşer."""
+def eleven_tts(text: str, style: str, voice_id: str, model_id: str | None = None) -> bytes | None:
+    """ElevenLabs ile ses üretimi (16 kHz WAV). Hata ya da kota sorununda None döner, çağıran Piper'a düşer."""
     import urllib.request
     if ELEVEN_USED["kapali"]:
         return None
+    mdl = (model_id or ELEVEN_MODEL).strip()
     payload = {
-        "text": f"{_eleven_tag(style)} {text}".strip(),
-        "model_id": ELEVEN_MODEL,
+        "text": f"{_eleven_tag(style, mdl)} {text}".strip(),
+        "model_id": mdl,
         "language_code": "tr",
         "voice_settings": {
-            "stability": _eleven_stability(),
+            "stability": _eleven_stability(mdl),
             "similarity_boost": max(0.0, min(1.0, ELEVEN_SIMILARITY)),
             "use_speaker_boost": True,
         },
@@ -154,6 +163,7 @@ def eleven_tts(text: str, style: str, voice_id: str) -> bytes | None:
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}?output_format=pcm_16000",
                                  data=body, headers={"xi-api-key": ELEVEN_KEY, "Content-Type": "application/json"})
+    t0 = time.perf_counter()
     try:
         pcm = urllib.request.urlopen(req, timeout=60).read()
     except Exception as e:  # noqa: BLE001
@@ -168,12 +178,12 @@ def eleven_tts(text: str, style: str, voice_id: str) -> bytes | None:
         if "key" in detail.lower():
             hint = (" -> .env'deki ELEVENLABS_API_KEY yanlış: ElevenLabs'te yeni anahtar oluşturup gösterilen uzun sk_ "
                     "değerini yazın (anahtar KİMLİĞİ değil)")
-        print(f"[lokal] ElevenLabs hatası {code}: {detail[:160]}{hint}; müşteri sesi Piper ile devam ediyor", flush=True)
+        print(f"[lokal] ElevenLabs hatası {code}: {detail[:160]}{hint}; Piper ile devam ediyor", flush=True)
         if code in (400, 401, 402, 403, 429):   # anahtar, kota, plan ya da istek sorunu: bu oturumda tekrar deneme
             ELEVEN_USED["kapali"] = True
         return None
     ELEVEN_USED["karakter"] += len(text)
-    print(f"[lokal] ElevenLabs: {len(text)} karakter (bu oturumda {ELEVEN_USED['karakter']})", flush=True)
+    print(f"[lokal] ElevenLabs ({mdl}): {len(text)} karakter, {(time.perf_counter()-t0)*1000:.0f} ms (oturum {ELEVEN_USED['karakter']})", flush=True)
     x = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
     return float_to_wav(x, 16000)
 
@@ -897,6 +907,10 @@ def tts(text: str, style: str, voice_name: str) -> bytes:
         ex = next((v for k, v in _CB_EXAGGERATION if k in style.lower()), 0.5)
         x, sr = _get("chatterbox", _load_chatterbox).synthesize(text, exaggeration=ex)
         return float_to_wav((x / (np.max(np.abs(x)) + 1e-6) * 0.9).astype(np.float32), sr)
+    if voice_name == config.AGENT_VOICE and AGENT_TTS_ENGINE == "elevenlabs" and ELEVEN_KEY and AGENT_ELEVEN_VOICE:
+        wav = eleven_tts(text, style, AGENT_ELEVEN_VOICE, model_id=AGENT_ELEVEN_MODEL)
+        if wav:
+            return wav
     if voice_name != config.AGENT_VOICE and CUSTOMER_TTS == "elevenlabs" and ELEVEN_KEY and ELEVEN_VOICES.get(voice_name):
         wav = eleven_tts(text, style, ELEVEN_VOICES[voice_name])
         if wav:
@@ -943,6 +957,7 @@ def warmup():
         check_ollama()
         for name, fn in (("whisper", lambda: transcribe(float_to_wav(np.zeros(16000, np.float32), 16000))),
                          ("metin_duygu", lambda: text_sentiment("merhaba")),
+                         ("metin_ofke", lambda: text_emotion("merhaba")),
                          ("ses_duygu", lambda: speech_emotion(float_to_wav(np.zeros(16000, np.float32), 16000))),
                          ("yazim_denetimi", lambda: __import__("core.tr_check", fromlist=["warmup"]).warmup()),
                          ("piper", lambda: [_piper_voice(v) for v in {AGENT_PIPER_VOICE, *[x[0] for x in CUSTOMER_PIPER_VOICES.values()]}]),
