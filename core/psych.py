@@ -131,7 +131,8 @@ ANGER_CUES = [
     r"\?!|!\?", r"ne yap(ıyor|acak)sınız siz", r"\bne biçim\b", r"rezalet", r"saçmal", r"saçma sapan", r"\bhile",
     r"soygun", r"kabul edilemez", r"\byeter\b", r"bıktım", r"usandım", r"dalga mı geç", r"insaf",
     r"utan(ın|mıyor|maz)", r"terbiyesiz", r"\bhalt\b", r"lanet", r"ne demek bu", r"bu ne demek", r"ciddi misiniz",
-    r"şaka mı", r"(üçüncü|kaçıncı|bilmem kaçıncı) kez", r"her seferinde", r"h[aâ]l[aâ] aynı", r"bir türlü",
+    r"şaka mı", r"(üçüncü|kaçıncı|bilmem kaçıncı) kez", r"her seferinde", r"her arad[ıi][ğg][ıi]mda",
+    r"(saat|gün|hafta)(tir|tır|dir|dır)\s+bekl", r"h[aâ]l[aâ] aynı", r"bir türlü",
     r"\bne hakla\b", r"\bsen kimsin\b", r"\bskandal\b", r"\bsahtekar", r"\bdolandırıc", r"yalan söyl",
     r"\byuh\b", r"\bayıp ya\b", r"\bberbat\b", r"\bküstah", r"\bhaksızlık\b", r"\bsinirlen", r"\böfkel",
 ]
@@ -174,6 +175,21 @@ def anger_score(an: dict) -> dict:
         text01 = max(0.0, min(1.0, max(0.55 * text_model_part + 0.55 * cue, 0.82 * cue, 0.78 * p_ta)))
     else:
         text01 = max(0.0, min(1.0, max(0.35 * neg + 0.60 * cue, 0.82 * cue)))
+    # Opsiyonel TÜBİTAK BİLGE anlamsal vektör ve/veya seçili LLM deyim/kinaye yargıcı
+    bilge_sem = la.get("bilge_anlamsal") or {}
+    if bilge_sem and "ofke_olasilik" in bilge_sem:
+        p_b = max(0.0, min(1.0, float(bilge_sem.get("ofke_olasilik", 0.0))))
+        if p_b >= 0.35:
+            text01 = max(text01, 0.88 * p_b)
+    llm_sem = la.get("llm_anlama") or {}
+    has_idiom_anger = False
+    if llm_sem and not llm_sem.get("hata") and "ofke_skoru" in llm_sem:
+        p_l = max(0.0, min(1.0, float(llm_sem.get("ofke_skoru", 0.0)) / 4.0))
+        has_idiom_anger = bool(llm_sem.get("deyim_veya_kinaye")) and p_l >= 0.40
+        if p_l >= 0.35:
+            text01 = max(text01, 0.92 * p_l)
+        elif p_l <= 0.15 and text01 <= 0.35:
+            text01 = min(text01, 0.5 * (text01 + p_l))
     probs = (la.get("ses_modeli") or {}).get("olasiliklar") or {}
     audio01 = None
     text_lvl = 4.0 * text01
@@ -193,8 +209,8 @@ def anger_score(an: dict) -> dict:
             # Yalnızca ses kanalı yüksek (metin nötr): yanlış alarmlara karşı temkinli ölçekle
             level = max(text_lvl, 0.68 * audio_lvl + 0.32 * text_lvl)
         else:
-            # Ses sakin: metin öfkesini koru ama hafifçe yumuşat (sakin alıntı/şaka etkisini frenle)
-            level = 0.88 * text_lvl
+            # Ses sakin: metin öfkesini koru (deyim/kinaye tespit edildiyse %95, standartta %88)
+            level = (0.95 if has_idiom_anger else 0.88) * text_lvl
     level = round(min(4.0, max(0.0, level)), 2)
     return {"duzey": level, "ad": OFKE_ADLARI[min(4, int(level + 0.5))], "kizgin": level >= 1.5,
             "ses": None if audio01 is None else round(4 * audio01, 2), "metin": round(text_lvl, 2)}

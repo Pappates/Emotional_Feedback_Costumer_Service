@@ -105,7 +105,7 @@ body.reveal .track .truth{display:block}
   <span class="sub">Müşterinin sesinden öğrenip konuşmasını ona göre ayarlayan sesli asistan</span>
   <span class="badge" id="modeBadge">…</span>
   <span class="badge" id="localBadge" style="display:none"></span>
-  <a href="/canli" target="_blank" style="margin-left:auto;font-size:13px;font-weight:600">Canlı ses testi</a> · <a href="/etiket" target="_blank" style="font-size:13px">Test seti etiketleme</a> · <a href="/raporlar" target="_blank" style="font-size:13px">Tüm raporlar</a>
+  <a href="/model-test" style="margin-left:auto;font-size:13px;font-weight:700;color:var(--s3)">Model Test & Kıyasla</a> · <a href="/canli" target="_blank" style="font-size:13px;font-weight:600">Canlı ses testi</a> · <a href="/etiket" target="_blank" style="font-size:13px">Test seti etiketleme</a> · <a href="/raporlar" target="_blank" style="font-size:13px">Tüm raporlar</a>
 </header>
 <div class="bar">
   <select id="persona" aria-label="Müşteri"></select>
@@ -115,8 +115,10 @@ body.reveal .track .truth{display:block}
   <button id="pauseBtn" disabled>Duraklat</button>
   <label class="chk"><input type="checkbox" id="reveal"> Gizli gerçeği göster</label>
   <span style="flex-basis:100%;height:0"></span>
-  <select id="recSel" aria-label="Kayıtlı görüşmeler" style="max-width:420px"></select>
+  <select id="recSel" aria-label="Kayıtlı görüşmeler" style="max-width:340px"></select>
   <button id="replayBtn" disabled title="Kayıtlı sesli görüşmeyi API kullanmadan tekrar oynat">Kayıtlı görüşmeyi oynat</button>
+  <select id="llmSel" aria-label="Aktif Dil Modeli" title="Aktif Diyalog LLM" style="max-width:260px"></select>
+  <select id="txtEngSel" aria-label="Türkçe Duygu Motoru" title="Metin Duygu & Deyim Motoru" style="max-width:240px"></select>
 </div>
 
 <main>
@@ -510,6 +512,27 @@ async function pollLocal(){
   }catch(e){ setTimeout(pollLocal, 5000); }
 }
 
+async function loadModelSelectors(){
+  try{
+    const m = await api('/api/models');
+    $('llmSel').innerHTML = (m.llm_modeller || []).map(x =>
+      `<option value="${x.id}" ${x.hazir?'':'disabled'}>${x.ad}</option>`).join('');
+    $('txtEngSel').innerHTML = (m.metin_motorlari || []).map(x =>
+      `<option value="${x.id}" ${x.hazir?'':'disabled'}>${x.ad}</option>`).join('');
+    $('llmSel').value = m.aktif_llm;
+    $('txtEngSel').value = m.aktif_metin_motor;
+  }catch(_){}
+}
+async function applyModelSelect(){
+  try{
+    const m = await api('/api/models/select', {llm: $('llmSel').value, metin_motor: $('txtEngSel').value});
+    const info = await api('/api/info');
+    $('modeBadge').textContent = `Lokal: ${info.metin_modeli} + ${info.tts_modeli} · ${m.aktif_metin_motor}`;
+  }catch(e){ alert('Model değiştirilemedi: ' + e.message); }
+}
+$('llmSel').onchange = applyModelSelect;
+$('txtEngSel').onchange = applyModelSelect;
+
 (async function init(){
   initCharts();
   INFO = await api('/api/info');
@@ -517,7 +540,7 @@ async function pollLocal(){
     : INFO.mod === 'lokal' ? `Lokal: ${INFO.metin_modeli} + ${INFO.tts_modeli} (kota yok)`
     : 'Demo modu (API anahtarı yok: tarayıcı sesi kullanılır)';
   if(INFO.mod === 'mock'){ $('useAudio').checked = false; $('useAudio').disabled = true; }
-  if(INFO.mod === 'lokal') pollLocal();
+  if(INFO.mod === 'lokal'){ pollLocal(); loadModelSelectors(); }
   $('persona').innerHTML = '<option value="rastgele">Rastgele müşteri</option>' +
     Object.entries(INFO.personalar).map(([k,p]) => `<option value="${k}">${p.ad}: ${p.sorunlar.join(' + ')}</option>`).join('');
   fillRecordings(INFO.kayitlar || []);

@@ -104,6 +104,27 @@ TOOLS = {
 # --- Simüle müşteri profilleri ----------------------------------------------
 # tercih_strateji / tercih_ton: her turda müşterinin ruh haline eklenen etki (gizli).
 PERSONAS = {
+    "ahmet_gercek": {
+        "ad": "Ahmet Bey (Gerçek Ses)",
+        "ozet": "Gerçek insan sesiyle 4 turluk canlı çağrı senaryosu: internet kesintisi ve haksız ek paket itirazı (öfkeli → sakin).",
+        "karakter": "Gerçek ses kayıtlarından oluşan 4 turluk müşteri akışı.",
+        "baslangic": -0.75,
+        "sorunlar": ["internet_kesintisi", "fatura_itirazi"],
+        "ses": "Fenrir",
+        "tercih_strateji": {"empati": -0.10, "cozum_odakli": 0.24, "teknik_aciklama": 0.04, "telafi_teklifi": 0.05, "dinle_sor": -0.16},
+        "tercih_ton": {"sicak_yavas": -0.10, "enerjik": -0.05, "resmi_net": 0.12, "samimi": 0.00},
+        "kampanya_etkisi": 0.08,
+        "gercek_turlar": [
+            {"wav": "tur1.wav", "ruh_hali": -0.75,
+             "metin": "İki gündür internetim kesik, dükkânda işlerim tamamen durdu! Bir de kullanmadığım ek paketin parasını faturaya yazmışsınız, yeter artık iptal edin!"},
+            {"wav": "tur2.wav", "ruh_hali": -0.35,
+             "metin": "Her aradığımda aynı şeyi söylüyorsunuz ama yarım saattir bekliyorum, ne zaman çözülecek bu iş?"},
+            {"wav": "tur3.wav", "ruh_hali": -0.05,
+             "metin": "Anladım, peki bu kopukluk neden oldu, faturadaki o ücret gerçekten iade edilecek mi?"},
+            {"wav": "tur4.wav", "ruh_hali": 0.65,
+             "metin": "Tamamdır, çok teşekkür ederim ilginiz için, çok sağ olun, iyi günler."},
+        ],
+    },
     "ahmet": {
         "ad": "Ahmet Bey",
         "ozet": "Kafe işleten esnaf. İki gündür internet yok, POS cihazı çalışmıyor, iş kaybediyor.",

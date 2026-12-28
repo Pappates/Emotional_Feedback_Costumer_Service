@@ -552,6 +552,81 @@ def save(c) -> Path:
     return d
 
 
+def build_live(sess: dict, rid: str) -> dict:
+    """Canlı operatör görüşmesinden (/canli) simülasyon raporuyla aynı yapıda HTML/CSV/JSON raporu üretir."""
+    from . import local
+    turns = _turns(sess.get("events") or [])
+    analyzed = [t for t in turns if t["asistan"]]
+    per = [float(t["asistan"]["algi"]["valens"]) for t in analyzed]
+    rewards = [t["asistan"]["odul"] for t in analyzed if t["asistan"].get("odul")]
+    usage = {"strateji": {}, "ton": {}}
+    for t in analyzed:
+        sec = t["asistan"].get("secim")
+        if sec:
+            usage["strateji"][sec["strateji"]] = usage["strateji"].get(sec["strateji"], 0) + 1
+            usage["ton"][sec["ton"]] = usage["ton"].get(sec["ton"], 0) + 1
+
+    son = next((t["asistan"].get("beyin_son") for t in reversed(analyzed) if t["asistan"].get("beyin_son")), None)
+    if son is None:
+        son = sess["learner"].snapshot()
+    learned = {}
+    for dim, catalog_map in (("strateji", STRATEGIES), ("ton", TONES)):
+        rows = []
+        for arm in catalog_map:
+            s = (son.get(dim) or {}).get(arm) or {"tahmin": 0.0, "belirsizlik": 0.25, "gorusme_n": 0, "gorusme_ort": None, "genel_n": 0}
+            rows.append({"kol": arm, "gizli": 0.0, "tahmin": s["tahmin"], "belirsizlik": s["belirsizlik"],
+                         "gorusme_n": s["gorusme_n"], "gorusme_ort": s["gorusme_ort"], "genel_n": s["genel_n"]})
+        tried = [r for r in rows if r["gorusme_n"] > 0]
+        learned[dim] = {
+            "satirlar": rows, "sira_korelasyonu": None,
+            "en_iyi_gizli": max(rows, key=lambda r: r["tahmin"])["kol"],
+            "en_iyi_tahmin": max(rows, key=lambda r: r["tahmin"])["kol"],
+            "denenen": len(tried),
+        }
+
+    done_ads = [v["ad"] for v in (sess.get("done_tools") or {}).values()]
+    last_anger = float(analyzed[-1]["asistan"]["algi"].get("ofke", 0.0)) if analyzed else 0.0
+    sonuc = "kaldi" if (analyzed and last_anger < 2.2) else ("ayrildi" if analyzed else None)
+    llm_name = sess.get("llm_spec") or local.ACTIVE_LLM_SPEC
+    eng_name = sess.get("text_engine") or local.ACTIVE_TEXT_ENGINE
+    started = float(sess.get("started_at") or dt.datetime.now().timestamp())
+    return {
+        "id": rid,
+        "tarih": dt.datetime.fromtimestamp(started).isoformat(timespec="seconds"),
+        "musteri": "Canlı Müşteri (Mikrofon)",
+        "persona": "canli",
+        "ozet_profil": f"Canlı operatör görüşmesi · LLM: {llm_name} · Metin motoru: {eng_name}",
+        "mod": f"canlı ({llm_name.split(':', 1)[-1]} · {eng_name})",
+        "sesli": True,
+        "politika": "ogrenen",
+        "baglam": sess["learner"].ctx,
+        "sonuc": sonuc,
+        "asistan_turu": len(analyzed),
+        "sorunlar": done_ads or ["Canlı çağrı talebi"],
+        "cozulen": done_ads,
+        "metrikler": {
+            "gercek_baslangic": per[0] if per else None,
+            "gercek_son": per[-1] if per else None,
+            "algilanan_baslangic": per[0] if per else None,
+            "algilanan_son": per[-1] if per else None,
+            "algi_mae": None, "algi_sapma": None, "algi_korelasyon": None,
+            "yon_uyumu": None, "yon_uyumu_n": 0,
+            "ort_ham_odul": round(float(np.mean([r["ham_odul"] for r in rewards])), 4) if rewards else None,
+            "kirpilan_odul": sum(1 for r in rewards if r["ham_odul"] != r["ogrenmeye_giren"]),
+            "kullanim": usage,
+        },
+        "ogrenilen_vs_gizli": learned,
+        "turlar": turns,
+        "canli_gorusme": True,
+    }
+
+
+def save_live(sess: dict, rid: str) -> Path:
+    d = save_report_dict(build_live(sess, rid))
+    print(f"[rapor/canli] kaydedildi: {d}", flush=True)
+    return d
+
+
 def from_recording(rec: dict, started_at: float) -> dict:
     """Kayıtlı görüşmeden (data/kayitlar/<id>.json) rapor üretir: panelin aldığı tur verilerinden
     rapor olaylarını yeniden kurar. Eksik olan tek şey gizli ruh hali değişiminin bileşenleridir."""

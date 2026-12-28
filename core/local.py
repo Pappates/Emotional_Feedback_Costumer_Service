@@ -48,6 +48,14 @@ _private_proc = None
 # Testte qwen2.5:3b Türkçede rolleri karıştırıp yer tutucular ("[adres]") yazdı; gemma3:4b çok daha tutarlı.
 LLM_MODEL = OPENAI_MODEL or os.getenv("LOKAL_LLM", "gemma3:4b")
 CUSTOMER_LLM_MODEL = os.getenv("LOKAL_MUSTERI_LLM", "").strip() or LLM_MODEL
+ACTIVE_LLM_SPEC = f"api:{OPENAI_MODEL}" if OPENAI_URL else f"ollama:{LLM_MODEL}"
+ACTIVE_TEXT_ENGINE = os.getenv("LOKAL_METIN_MOTOR", "standart").strip().lower()
+BILGE_EMBED_MODEL = os.getenv("LOKAL_BILGE_EMBED", "hf.co/risorc/risorc-Bilge-embedding-1B-GGUF:Q4_K_M").strip()
+BILGE_CHAT_MODEL = os.getenv("LOKAL_BILGE_CHAT", "hf.co/DenizDius/Bilge-9B-Talimat-GGUF:Q4_K_M").strip()
+OLLAMA_NUM_THREAD = int(os.getenv("LOKAL_OLLAMA_THREAD", "10"))
+REMOTE_URL = os.getenv("LOKAL_COLAB_URL", "").strip().rstrip("/")
+REMOTE_MODEL = os.getenv("LOKAL_COLAB_MODEL", "bilge-9b-talimat").strip() or "bilge-9b-talimat"
+REMOTE_KEY = os.getenv("LOKAL_COLAB_KEY", "").strip()
 NUM_CTX = int(os.getenv("LOKAL_NUM_CTX", "2048"))
 NUM_PREDICT = int(os.getenv("LOKAL_NUM_PREDICT", "180"))
 ALLOW_THINK = os.getenv("LOKAL_THINK", "0").strip() == "1"
@@ -107,7 +115,7 @@ ELEVEN_SEED = os.getenv("ELEVEN_SEED", "").strip()
 ELEVEN_VOICES = {"Fenrir": os.getenv("ELEVEN_ERKEK_SES", "pNInz6obpgDQGcFmaJgB"),   # Adam (hazır ses)
                  "Puck": os.getenv("ELEVEN_ERKEK_SES", "pNInz6obpgDQGcFmaJgB"),
                  "Leda": os.getenv("ELEVEN_KADIN_SES", ""), "Kore": os.getenv("ELEVEN_KADIN_SES", "")}
-# Asistan (operatör) sesi: ELEVENLABS_API_KEY tanımlıysa varsayılan olarak hızlı ElevenLabs Pro (eleven_turbo_v2_5, ~0.9 sn)
+# Asistan (operatör) sesi: ELEVENLABS_API_KEY tanımlıysa varsayılan olarak hızlı ElevenLabs (eleven_turbo_v2_5, ~0.9 sn)
 # kullanılır; anahtar yoksa veya LOKAL_ASISTAN_TTS=piper verilirse yerel Piper'a düşer.
 AGENT_TTS_ENGINE = os.getenv("LOKAL_ASISTAN_TTS", "elevenlabs" if ELEVEN_KEY else "piper").strip().lower()
 AGENT_ELEVEN_MODEL = os.getenv("ELEVEN_ASISTAN_MODEL", "eleven_turbo_v2_5").strip() or "eleven_turbo_v2_5"
@@ -329,9 +337,10 @@ def check_ollama() -> str:
 
 def _merge_roles(history: list[dict], prompt: str) -> list[dict]:
     """Ardışık aynı rollü mesajları birleştirir ve ilk mesajın 'user' olmasını sağlar
-    (Gemma gibi bazı sohbet şablonları rollerin sırayla gelmesini ister)."""
+    (Gemma gibi bazı sohbet şablonları rollerin sırayla gelmesini ister). prompt boşsa yalnız temiz geçmiş gider."""
+    items = [*history, {"role": "user", "content": prompt}] if (prompt or "").strip() else list(history)
     msgs: list[dict] = []
-    for m in [*history, {"role": "user", "content": prompt}]:
+    for m in items:
         if msgs and msgs[-1]["role"] == m["role"]:
             msgs[-1]["content"] += "\n\n" + m["content"]
         else:
@@ -397,12 +406,66 @@ def _strip_fences(s: str) -> str:
     return s.strip()
 
 
+_JSON_KEY_TR = str.maketrans("İIŞĞÜÖÇışğüöç", "iisguocisguoc")
+
+
+def _parse_schema_json(raw: str, schema: type[BaseModel]) -> BaseModel:
+    """BİLGE-9B / küçük modellerin ' Cevap', 'Araclar' veya tek-anahtarlı bozuk JSON çıktılarını toleransla okur."""
+    txt = _strip_fences(raw)
+    obj = json.loads(txt, strict=False)
+    if isinstance(obj, dict):
+        fields = set(schema.model_fields.keys())
+        norm: dict = {}
+        for k, v in obj.items():
+            ks = str(k).strip(" \t\r\n.:_-'\"")
+            kl = ks.translate(_JSON_KEY_TR).lower().replace(" ", "_").replace("-", "_")
+            if kl in fields:
+                norm[kl] = v
+            elif ks in fields:
+                norm[ks] = v
+            else:
+                norm[ks] = v
+        # Model yanıt cümlesini anahtar, araçları değer yaptıysa kurtar: {"Anlıyorum...": ["fatura_incele_iade"]}
+        if "cevap" in fields and not norm.get("cevap"):
+            for k, v in list(norm.items()):
+                if k not in fields and len(k) >= 15:
+                    norm["cevap"] = k
+                    if "araclar" in fields and isinstance(v, list) and not norm.get("araclar"):
+                        norm["araclar"] = v
+                    elif isinstance(v, str) and len(v) > len(k):
+                        norm["cevap"] = v
+                    break
+        if "araclar" in fields and "araclar" in norm:
+            av = norm["araclar"]
+            if isinstance(av, str):
+                norm["araclar"] = [av] if av.strip() else []
+            elif isinstance(av, list):
+                cleaned = []
+                for item in av:
+                    if isinstance(item, str):
+                        cleaned.append(item.strip())
+                    elif isinstance(item, dict):
+                        val = item.get("name") or item.get("arac") or next((x for x in item.values() if isinstance(x, str)), "")
+                        if val:
+                            cleaned.append(str(val).strip())
+                norm["araclar"] = cleaned
+            else:
+                norm["araclar"] = []
+        obj = norm
+    return schema.model_validate(obj)
+
+
 def _openai_messages(system: str, prompt: str, schema: type[BaseModel], history: list[dict] | None) -> list[dict]:
     fields = ", ".join(schema.model_fields.keys())
     parts = []
     for k, v in schema.model_fields.items():
-        if "list" in str(v.annotation):
+        ann = str(v.annotation)
+        if "list" in ann:
             parts.append(f'"{k}": ["arac_adi"] veya [] (yalnızca düz metin listesi, nesne değil)')
+        elif "bool" in ann:
+            parts.append(f'"{k}": true veya false')
+        elif "float" in ann or "int" in ann:
+            parts.append(f'"{k}": 0.0')
         else:
             parts.append(f'"{k}": "..."')
     sys_msg = (f"{system}\n\nYalnızca tek bir geçerli JSON nesnesi döndür ({fields}): {{{', '.join(parts)}}}. "
@@ -419,13 +482,161 @@ def _openai_extra(mdl: str) -> dict:
     return {}
 
 
+def parse_llm_spec(spec: str | None = None) -> tuple[str, str]:
+    """'api:<model>', 'remote:<model>' veya 'ollama:<model>' biçimini (sağlayıcı, model_adı) çiftine ayırır."""
+    s = (spec or "").strip()
+    if not s:
+        s = ACTIVE_LLM_SPEC
+    if s.startswith("api:"):
+        return "api", s[4:].strip()
+    if s.startswith("remote:"):
+        return "remote", s[7:].strip()
+    if s.startswith("ollama:"):
+        return "ollama", s[7:].strip()
+    if ACTIVE_LLM_SPEC.startswith("remote:") and s in (LLM_MODEL, CUSTOMER_LLM_MODEL):
+        return "remote", ACTIVE_LLM_SPEC[7:].strip()
+    if ACTIVE_LLM_SPEC.startswith("ollama:") and s in (LLM_MODEL, CUSTOMER_LLM_MODEL):
+        return "ollama", ACTIVE_LLM_SPEC[7:].strip()
+    return ("api", s) if OPENAI_URL else ("ollama", s)
+
+
+def _remote_headers() -> dict:
+    h = {"Content-Type": "application/json", "User-Agent": "DuyguAvcisi/1.0"}
+    if REMOTE_KEY:
+        h["Authorization"] = f"Bearer {REMOTE_KEY}"
+    return h
+
+
+def set_remote_gpu(url: str, model: str = "bilge-9b-talimat", api_key: str = "") -> dict:
+    """Colab T4 / uzak GPU OpenAI-uyumlu uç noktasını doğrular ve sisteme ekler."""
+    global REMOTE_URL, REMOTE_MODEL, REMOTE_KEY
+    u = (url or "").strip().rstrip("/")
+    if not u:
+        REMOTE_URL = ""
+        return {"ok": True, "bagli": False, **list_available_models()}
+    if not u.startswith(("http://", "https://")):
+        u = "https://" + u
+    if not u.endswith("/v1"):
+        u = u + "/v1"
+    mdl = (model or "bilge-9b-talimat").strip() or "bilge-9b-talimat"
+    hdr = {"Content-Type": "application/json", "User-Agent": "DuyguAvcisi/1.0"}
+    if api_key.strip():
+        hdr["Authorization"] = f"Bearer {api_key.strip()}"
+    # Bağlantı doğrulaması (/models)
+    detected = []
+    try:
+        req = urllib.request.Request(u + "/models", headers=hdr, method="GET")
+        with urllib.request.urlopen(req, timeout=12) as r:
+            data = json.loads(r.read().decode("utf-8"))
+            detected = [x.get("id", "") for x in (data.get("data") or []) if x.get("id")]
+            if detected and mdl not in detected:
+                bilge_match = next((x for x in detected if "bilge" in x.lower()), detected[0])
+                mdl = bilge_match
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"Uzak GPU sunucusuna bağlanılamadı ({u}/models): {e}") from e
+    REMOTE_URL, REMOTE_MODEL, REMOTE_KEY = u, mdl, api_key.strip()
+    return {"ok": True, "bagli": True, "url": REMOTE_URL, "model": REMOTE_MODEL,
+            "algilanan_modeller": detected, **list_available_models()}
+
+
+def _friendly_ollama_label(name: str) -> tuple[str, bool]:
+    low = name.lower()
+    if "bilge" in low:
+        tag = name.split(":")[-1] if ":" in name else ""
+        short = "TÜBİTAK BİLGE-9B Talimat" if "talimat" in low else ("TÜBİTAK BİLGE-9B Kıvılcım" if "kivilcim" in low else "TÜBİTAK BİLGE-9B")
+        return f"🇹🇷 {short}" + (f" ({tag})" if tag and tag != "latest" else ""), True
+    return f"💻 Ollama · {name}", False
+
+
+def _ollama_installed_models() -> list[dict]:
+    try:
+        tags = _ollama("/api/tags", timeout=2)
+        return tags.get("models", []) or []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def list_available_models() -> dict:
+    """Arayüzde seçilebilecek tüm bulut + yerel Ollama modellerini ve metin duygu motorlarını döndürür."""
+    installed = _ollama_installed_models()
+    installed_names = {m.get("name", "") for m in installed}
+    llms: list[dict] = []
+    if OPENAI_URL and OPENAI_MODEL:
+        llms.append({
+            "id": f"api:{OPENAI_MODEL}", "ad": f"☁️ Bulut API · {OPENAI_MODEL}",
+            "saglayici": "api", "model": OPENAI_MODEL, "boyut_gb": None, "yerli": False, "hazir": True,
+        })
+    if REMOTE_URL and REMOTE_MODEL:
+        llms.append({
+            "id": f"remote:{REMOTE_MODEL}", "ad": f"⚡ Colab GPU · {REMOTE_MODEL} (~1-2 sn)",
+            "saglayici": "remote", "model": REMOTE_MODEL, "boyut_gb": None,
+            "yerli": "bilge" in REMOTE_MODEL.lower(), "hazir": True,
+        })
+    has_bilge_chat = False
+    has_bilge_embed = False
+    for m in installed:
+        name = m.get("name", "")
+        low = name.lower()
+        size_gb = round((m.get("size") or 0) / (1024 ** 3), 2)
+        if "bilge" in low and "embed" in low:
+            has_bilge_embed = True
+            continue
+        if any(k in low for k in ("embed", "bge-", "nomic-embed", "mxbai-embed")):
+            continue
+        label, yerli = _friendly_ollama_label(name)
+        if yerli:
+            has_bilge_chat = True
+        llms.append({
+            "id": f"ollama:{name}", "ad": f"{label} · {size_gb} GB",
+            "saglayici": "ollama", "model": name, "boyut_gb": size_gb, "yerli": yerli, "hazir": True,
+        })
+    if not has_bilge_chat:
+        llms.append({
+            "id": f"ollama:{BILGE_CHAT_MODEL}",
+            "ad": "🇹🇷 TÜBİTAK BİLGE-9B Talimat (İndiriliyor…)",
+            "saglayici": "ollama", "model": BILGE_CHAT_MODEL, "boyut_gb": 5.5, "yerli": True, "hazir": False,
+        })
+    # Bilge embedding model adı (tam eşleşme varsa onu kullan)
+    embed_name = next((n for n in installed_names if "bilge" in n.lower() and "embed" in n.lower()), BILGE_EMBED_MODEL)
+    text_engines = [
+        {"id": "standart", "ad": "Standart (BERTurk-8 + Sentiment-BERT)", "hazir": True, "yerli": False},
+        {"id": "bilge_embed", "ad": "🇹🇷 + TÜBİTAK Bilge-embedding-1B (Anlamsal Türkçe/Deyim)", "hazir": has_bilge_embed, "yerli": True, "model": embed_name},
+        {"id": "llm_judge", "ad": "🧠 + Seçili LLM Türkçe Anlama Yargıcı (Deyim & Kinaye)", "hazir": True, "yerli": False},
+    ]
+    return {
+        "aktif_llm": ACTIVE_LLM_SPEC,
+        "aktif_metin_motor": ACTIVE_TEXT_ENGINE,
+        "llm_modeller": llms,
+        "metin_motorlari": text_engines,
+        "bilge_chat_hazir": has_bilge_chat or (bool(REMOTE_URL) and "bilge" in REMOTE_MODEL.lower()),
+        "bilge_embed_hazir": has_bilge_embed,
+        "bilge_embed_model": embed_name,
+        "remote_gpu": {"bagli": bool(REMOTE_URL), "url": REMOTE_URL, "model": REMOTE_MODEL},
+    }
+
+
+def set_active_models(llm_spec: str | None = None, text_engine: str | None = None) -> dict:
+    """Uygulama çalışırken aktif LLM ve metin duygu motorunu değiştirir."""
+    global ACTIVE_LLM_SPEC, ACTIVE_TEXT_ENGINE, LLM_MODEL, CUSTOMER_LLM_MODEL
+    if llm_spec:
+        prov, mdl = parse_llm_spec(llm_spec)
+        ACTIVE_LLM_SPEC = f"{prov}:{mdl}"
+        LLM_MODEL = mdl
+        CUSTOMER_LLM_MODEL = mdl
+        STATUS["llm"] = f"hazır ({'OpenAI API: ' if prov == 'api' else 'Ollama: '}{mdl})"
+    if text_engine in ("standart", "bilge_embed", "llm_judge"):
+        ACTIVE_TEXT_ENGINE = text_engine
+    return list_available_models()
+
+
 def chat_json(system: str, prompt: str, schema: type[BaseModel], temperature: float = 0.7,
               history: list[dict] | None = None, model: str | None = None) -> BaseModel:
     """history: konuşmanın bu ajanın bakış açısından rol tabanlı geçmişi
-    ([{"role": "user"|"assistant", "content": ...}]). Küçük modeller tüm konuşmayı tek metin olarak alınca
-    rolleri karıştırıp karşı tarafın cümlelerini tekrarlıyor; gerçek sohbet rolleri bunu büyük ölçüde önlüyor."""
-    mdl = model or LLM_MODEL
-    if OPENAI_URL:
+    ([{"role": "user"|"assistant", "content": ...}]). 'api:...', 'remote:...' veya 'ollama:...' ile dinamik yönlendirilir."""
+    provider, mdl = parse_llm_spec(model)
+    if (provider == "api" and OPENAI_URL) or (provider == "remote" and REMOTE_URL):
+        base_url = REMOTE_URL if provider == "remote" else OPENAI_URL
+        hdrs = _remote_headers() if provider == "remote" else _openai_headers()
         t0 = time.time()
         payload = {
             "model": mdl,
@@ -435,26 +646,36 @@ def chat_json(system: str, prompt: str, schema: type[BaseModel], temperature: fl
             "response_format": {"type": "json_object"},
             **_openai_extra(mdl),
         }
-        req = urllib.request.Request(OPENAI_URL + "/chat/completions", data=json.dumps(payload).encode("utf-8"),
-                                     headers=_openai_headers(), method="POST")
+        req = urllib.request.Request(base_url + "/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                                     headers=hdrs, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=90) as r:
                 out = json.loads(r.read().decode("utf-8"))
         except Exception as e:  # noqa: BLE001
             raise _openai_error(e, mdl) from e
         dt = time.time() - t0
-        STATUS["llm"] = f"hazır (OpenAI API: {mdl})"
-        print(f"[lokal/api] LLM {dt:.2f} sn ({mdl})", flush=True)
-        raw = _strip_fences(out["choices"][0]["message"]["content"])
-        return schema.model_validate(json.loads(raw, strict=False))
+        tag = "Colab GPU" if provider == "remote" else "OpenAI API"
+        STATUS["llm"] = f"hazır ({tag}: {mdl})"
+        print(f"[lokal/{provider}] LLM {dt:.2f} sn ({mdl})", flush=True)
+        return _parse_schema_json(out["choices"][0]["message"]["content"], schema)
+    is_bilge = "bilge" in mdl.lower()
+    opts = {
+        "temperature": round(temperature * TEMP_SCALE, 3),
+        "num_ctx": 1536 if is_bilge else NUM_CTX,
+        "top_p": 0.9,
+        "repeat_penalty": REPEAT_PENALTY,
+        "num_predict": 220 if is_bilge else max(NUM_PREDICT, 280),
+    }
+    if OLLAMA_NUM_THREAD > 0:
+        opts["num_thread"] = OLLAMA_NUM_THREAD
     payload = {
         "model": mdl,
-        "messages": [{"role": "system", "content": system}, *_merge_roles(history or [], prompt)],
-        "format": schema.model_json_schema(),      # Ollama yapılandırılmış çıktı: JSON şemasına uyar
+        "messages": (_openai_messages(system, prompt, schema, history) if is_bilge
+                     else [{"role": "system", "content": system}, *_merge_roles(history or [], prompt)]),
+        "format": "json" if is_bilge else schema.model_json_schema(),
         "stream": False,
         "keep_alive": "30m",
-        "options": {"temperature": round(temperature * TEMP_SCALE, 3), "num_ctx": NUM_CTX, "top_p": 0.9,
-                    "repeat_penalty": REPEAT_PENALTY, "num_predict": NUM_PREDICT},
+        "options": opts,
     }
     if _is_thinking_model(mdl) and not ALLOW_THINK:
         payload["think"] = False
@@ -467,20 +688,19 @@ def chat_json(system: str, prompt: str, schema: type[BaseModel], temperature: fl
         raise RuntimeError(f"Ollama hatası {e.code}: {body}") from e
     except urllib.error.URLError as e:
         raise RuntimeError(f"Ollama'ya bağlanılamadı ({OLLAMA_URL}). Ollama açık mı? ({e.reason})") from e
-    STATUS["llm"] = f"hazır ({mdl})"
+    STATUS["llm"] = f"hazır (Ollama: {mdl})"
     _log_timing(out)
-    # strict=False: küçük modeller bazen metnin içine çıplak satır sonu koyuyor; JSON yine de okunabilsin
-    return schema.model_validate(json.loads(out["message"]["content"], strict=False))
+    return _parse_schema_json((out.get("message") or {}).get("content", ""), schema)
 
 
 def chat_stream(system: str, prompt: str, schema: type[BaseModel], temperature: float = 0.7,
                 history: list[dict] | None = None, model: str | None = None):
     """chat_json'un akış hâli: modelin ürettiği metni parça parça döndürür (cümle cümle seslendirme için).
-    Ollama /api/chat stream=true ve OpenAI-uyumlu SSE akışını destekler."""
-    mdl = model or LLM_MODEL
-    if OPENAI_URL:
-        # Not: Groq gibi bazı OpenAI-uyumlu sağlayıcılar stream=True ile response_format=json_object'i birlikte kabul
-        # etmez (400 hatası); sistem promptu zaten kesin JSON biçimi istiyor.
+    Ollama /api/chat stream=true ve OpenAI-uyumlu (Bulut/Colab GPU) SSE akışını destekler."""
+    provider, mdl = parse_llm_spec(model)
+    if (provider == "api" and OPENAI_URL) or (provider == "remote" and REMOTE_URL):
+        base_url = REMOTE_URL if provider == "remote" else OPENAI_URL
+        hdrs = _remote_headers() if provider == "remote" else _openai_headers()
         payload = {
             "model": mdl,
             "messages": _openai_messages(system, prompt, schema, history),
@@ -489,8 +709,8 @@ def chat_stream(system: str, prompt: str, schema: type[BaseModel], temperature: 
             "stream": True,
             **_openai_extra(mdl),
         }
-        req = urllib.request.Request(OPENAI_URL + "/chat/completions", data=json.dumps(payload).encode("utf-8"),
-                                     headers=_openai_headers(), method="POST")
+        req = urllib.request.Request(base_url + "/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                                     headers=hdrs, method="POST")
         t0 = time.time()
         first = None
         try:
@@ -572,7 +792,8 @@ def transcribe(wav_bytes: bytes) -> str:
         from faster_whisper import WhisperModel
         return WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
     model = _get("whisper", load)
-    segs, _ = model.transcribe(wav_to_float(wav_bytes), language="tr", beam_size=1, condition_on_previous_text=False,
+    segs, _ = model.transcribe(wav_to_float(wav_bytes), language="tr", beam_size=2, repetition_penalty=1.1,
+                             no_repeat_ngram_size=3, condition_on_previous_text=False,
                              initial_prompt=ASR_PROMPT if ASR_USE_PROMPT else None)
     return " ".join(s.text.strip() for s in segs).strip()
 
@@ -800,7 +1021,135 @@ def _voice_cues(feats: dict, ser: dict | None) -> str:
     return ", ".join(parts) or "–"
 
 
-def analyze(text: str, wav_bytes: bytes | None, acoustic: dict | None, ser: dict | None = None) -> dict:
+_BILGE_ANCHOR_CACHE: dict[str, dict] = {}
+_BILGE_ANCHOR_TEXTS = {
+    "ofke": [
+        "Çok öfkeliyim, sinirden deliye döndüm, kendimi zor tutuyorum.",
+        "Beynime kan sıçradı, sabır taşım çatladı, artık dayanamıyorum.",
+        "Tepem attı, burnumdan soluyorum, sinirlerim zıpladı, yeter artık!",
+        "Küplere bindim, cinlerim tepeme çıktı, çileden çıktım.",
+        "Harika hizmetmiş gerçekten, günlerdir mağdur ediyorsunuz, dalga mı geçiyorsunuz?",
+        "Bu ne rezalet, kabul edilemez, sözleşmemi derhal iptal edin!",
+        "İki gündür işlerim durdu, beni oyalayıp duruyorsunuz, utanmıyor musunuz?",
+        "Hakkımı helal etmiyorum, resmen insanı kandırıyorsunuz, yazıklar olsun.",
+    ],
+    "sakin": [
+        "Çok teşekkür ederim, ilgilendiğiniz için çok sağ olun.",
+        "Merhaba, faturam hakkında kısa bir bilgi almak istiyorum.",
+        "Sorunum çözüldü, çok memnun kaldım, iyi günler dilerim.",
+        "Sakin bir şekilde durumumu aktarmak istiyorum, yardımcı olabilir misiniz?",
+        "Tamam anladım, yeni adresime nakil işlemi yaptırmak istiyorum.",
+        "İyi çalışmalar, paket detaylarımı ve hızımı öğrenebilir miyim?",
+        "Elinize sağlık, hızlıca hallettiniz, teşekkürler.",
+    ],
+    "uzuntu": [
+        "Biraz endişeliyim, internet ne zaman gelir acaba?",
+        "Üzüldüm ama ne yapalım, bekleyeceğim.",
+        "Kafam karıştı, faturadaki bu kalemi tam anlayamadım.",
+        "Biraz hayal kırıklığına uğradım, net bilgi verebilir misiniz?",
+        "Çaresiz kaldım, nasıl düzelteceğimizi bilemiyorum.",
+    ],
+}
+
+
+def _ollama_embed(model: str, texts: list[str]) -> np.ndarray:
+    out = _ollama("/api/embed", {"model": model, "input": texts, "keep_alive": "30m"}, timeout=60)
+    embs = out.get("embeddings")
+    if not embs:
+        raise RuntimeError(f"Embedding alınamadı ({model})")
+    arr = np.asarray(embs, dtype=np.float32)
+    norms = np.linalg.norm(arr, axis=1, keepdims=True) + 1e-9
+    return arr / norms
+
+
+def bilge_semantic_anger(text: str) -> dict | None:
+    """TÜBİTAK Bilge-embedding-1B (Ollama GGUF) ile anlamsal Türkçe öfke & deyim/kinaye puanlaması."""
+    if not (text or "").strip():
+        return None
+    installed = {m.get("name", "") for m in _ollama_installed_models()}
+    mdl = next((n for n in installed if "bilge" in n.lower() and "embed" in n.lower()), None)
+    if not mdl:
+        return None
+    t0 = time.time()
+    try:
+        if mdl not in _BILGE_ANCHOR_CACHE:
+            _BILGE_ANCHOR_CACHE[mdl] = {k: _ollama_embed(mdl, v) for k, v in _BILGE_ANCHOR_TEXTS.items()}
+        anchors = _BILGE_ANCHOR_CACHE[mdl]
+        vec = _ollama_embed(mdl, [text[:600]])[0]
+        def top_sim(mat: np.ndarray, k: int = 3) -> float:
+            sims = np.sort(mat @ vec)
+            return float(np.mean(sims[-min(k, len(sims)):]))
+        s_ang = top_sim(anchors["ofke"], 3)
+        s_calm = top_sim(anchors["sakin"], 3)
+        s_sad = top_sim(anchors["uzuntu"], 2)
+        margin = s_ang - max(s_calm, 0.94 * s_sad)
+        # Kalibrasyon: margin ~ 0.00 -> 0.12, margin >= 0.11 -> ~0.95 (sakin cümlede margin < 0 -> 0.0)
+        p_ang = float(np.clip((margin + 0.015) / 0.125, 0.0, 1.0))
+        return {
+            "model": mdl,
+            "ofke_olasilik": round(p_ang, 3),
+            "benzerlik_ofke": round(s_ang, 3),
+            "benzerlik_sakin": round(s_calm, 3),
+            "benzerlik_uzuntu": round(s_sad, 3),
+            "fark": round(margin, 3),
+            "ms": round((time.time() - t0) * 1000),
+        }
+    except Exception as e:  # noqa: BLE001
+        print(f"[lokal] Bilge-embedding hatası: {e}", flush=True)
+        return None
+
+
+class TurkishAngerJudge(BaseModel):
+    ofke_skoru: float = 0.0
+    deyim_veya_kinaye: bool = False
+    tespit_edilen_ifade: str = ""
+    duygu: str = "nötr"
+    gerekce: str = ""
+
+
+_JUDGE_SYS = (
+    "Sen Türkçe dil, deyim, argo ve çağrı merkezi duygusal analiz uzmanısın. "
+    "Sana verilen müşteri cümlesini YALNIZCA SÖZLERİNE VE TÜRKÇE ANLAMINA bakarak değerlendir.\n"
+    "Özellikle şunlara dikkat et:\n"
+    "- Öfke içeren Türkçe deyimler ('beynime kan sıçradı', 'tepem attı', 'sabır taşım çatladı', 'burnumdan soluyorum', "
+    "'küplere bindim', 'cinlerim tepeme çıktı', 'gözüm döndü', 'sinirlerim zıpladı', 'çileden çıktım' vb.) -> ofke_skoru 2.5 - 3.8.\n"
+    "- Kinaye / iğneleme / ironi ('harika hizmetmiş gerçekten 3 gündür internet yok', 'bravo size') -> ofke_skoru 2.2 - 3.3, deyim_veya_kinaye: true.\n"
+    "- Doğrudan sitem, tehdit, hakaret, iptal çıkışı -> ofke_skoru 2.0 - 4.0.\n"
+    "- Sadece bilgi soran, sakin teşekkür eden, memnun müşteri -> ofke_skoru 0.0 - 0.5, deyim_veya_kinaye: false.\n"
+    "- Üzgün/endişeli ama öfkesiz müşteri -> ofke_skoru 0.4 - 1.2.\n"
+    "Alanlar: ofke_skoru (0.0 ile 4.0 arası sayı), deyim_veya_kinaye (true/false), "
+    "tespit_edilen_ifade (varsa deyim/kinaye, yoksa boş string), "
+    "duygu (öfke|hayal kırıklığı|endişe|küskünlük|nötr|memnuniyet), gerekce (en fazla 1 kısa Türkçe cümle)."
+)
+
+
+def llm_semantic_anger(text: str, model_spec: str | None = None) -> dict | None:
+    """Seçili LLM'i (örn. TÜBİTAK BİLGE-9B veya bulut LLM) Türkçe deyim/kinaye & örtülü öfke yargıcı olarak çalıştırır."""
+    if not (text or "").strip():
+        return None
+    prov, mdl = parse_llm_spec(model_spec)
+    t0 = time.time()
+    try:
+        r = chat_json(_JUDGE_SYS, f'Müşteri cümlesi:\n"{text[:600]}"', TurkishAngerJudge,
+                      temperature=0.1, history=None, model=f"{prov}:{mdl}")
+        score = float(np.clip(float(r.ofke_skoru), 0.0, 4.0))
+        return {
+            "model": f"{prov}:{mdl}",
+            "ofke_skoru": round(score, 2),
+            "ofke_olasilik": round(score / 4.0, 3),
+            "deyim_veya_kinaye": bool(r.deyim_veya_kinaye),
+            "tespit_edilen_ifade": (r.tespit_edilen_ifade or "").strip()[:120],
+            "duygu": (r.duygu or "nötr").strip(),
+            "gerekce": (r.gerekce or "").strip()[:220],
+            "ms": round((time.time() - t0) * 1000),
+        }
+    except Exception as e:  # noqa: BLE001
+        print(f"[lokal] LLM anlamsal yargıç hatası ({mdl}): {e}", flush=True)
+        return {"model": f"{prov}:{mdl}", "hata": str(e)[:160], "ms": round((time.time() - t0) * 1000)}
+
+
+def analyze(text: str, wav_bytes: bytes | None, acoustic: dict | None, ser: dict | None = None,
+            text_engine: str | None = None, llm_spec: str | None = None) -> dict:
     """Gemini analiziyle aynı alanları üretir. Füzyon:
        valens    = 0,7 × metin duygu modeli + 0,3 × ses duygu modeli (ses yoksa yalnızca metin) + kelime ipuçları
        uyarılma  = 0,7 × ses duygu modeli + 0,3 × akustik gerginlik
@@ -809,9 +1158,16 @@ def analyze(text: str, wav_bytes: bytes | None, acoustic: dict | None, ser: dict
     tx = text_sentiment(text)
     tx_emo = text_emotion(text)
     cues = text_cues(text)
+    eng = (text_engine or ACTIVE_TEXT_ENGINE or "standart").strip().lower()
+    bilge_sem = bilge_semantic_anger(text) if eng in ("bilge_embed", "bilge_full") else None
+    llm_sem = llm_semantic_anger(text, llm_spec) if eng in ("llm_judge", "bilge_full") else None
     if ser is None and wav_bytes:
         ser = speech_emotion(wav_bytes)
     v_text = tx["valens"] + 0.08 * len(cues["olumlu"]) - 0.08 * len(cues["olumsuz"])
+    if bilge_sem and bilge_sem.get("ofke_olasilik", 0.0) >= 0.45:
+        v_text = min(v_text, -0.35 - 0.55 * bilge_sem["ofke_olasilik"])
+    if llm_sem and not llm_sem.get("hata") and llm_sem.get("ofke_skoru", 0.0) >= 1.6:
+        v_text = min(v_text, -0.30 - 0.16 * llm_sem["ofke_skoru"])
     wv = SER_VALENCE_WEIGHT if SER_MODEL.startswith("emotion2vec") else SER_VALENCE_WEIGHT_OLD
     v = (1 - wv) * v_text + wv * ser["valens"] if ser else v_text
     v = float(np.clip(v, -1, 1))
@@ -837,12 +1193,20 @@ def analyze(text: str, wav_bytes: bytes | None, acoustic: dict | None, ser: dict
     metin_ip.append(f"metin modeli valensi {tx['valens']:+.2f}")
     if tx_emo and tx_emo.get("ofke_olasilik", 0.0) >= 0.25:
         metin_ip.append(f"metin öfke %{tx_emo['ofke_olasilik'] * 100:.0f} ({tx_emo['duygu']})")
+    if bilge_sem and bilge_sem.get("ofke_olasilik", 0.0) >= 0.35:
+        metin_ip.append(f"BİLGE-embed öfke %{bilge_sem['ofke_olasilik'] * 100:.0f}")
+    if llm_sem and not llm_sem.get("hata"):
+        extra = f" · deyim/kinaye: {llm_sem['tespit_edilen_ifade']}" if llm_sem.get("tespit_edilen_ifade") else ""
+        metin_ip.append(f"LLM anlama {llm_sem['ofke_skoru']:.1f}/4 ({llm_sem['duygu']}{extra})")
     return {
         "transkript": text, "duygu": _label(v, a), "valens": round(v, 3), "uyarilma": round(float(a), 3),
         "churn_riski": round(churn, 3), "konu": cues["konu"],
         "ses_ipuclari": _voice_cues(acoustic or {}, ser), "metin_ipuclari": "; ".join(metin_ip),
-        "lokal_ayrinti": {"metin_modeli": tx, "metin_duygu_modeli": tx_emo, "ses_modeli": ser,
-                          "kelime_ipuclari": cues, "valens_metin": round(v_text, 3)},
+        "lokal_ayrinti": {
+            "metin_modeli": tx, "metin_duygu_modeli": tx_emo, "ses_modeli": ser,
+            "kelime_ipuclari": cues, "valens_metin": round(v_text, 3),
+            "metin_motoru": eng, "bilge_anlamsal": bilge_sem, "llm_anlama": llm_sem,
+        },
     }
 
 
@@ -899,14 +1263,8 @@ def _synth(voice, text: str, length_scale: float, noise: float = 0.667, noise_w:
 def tts(text: str, style: str, voice_name: str) -> bytes:
     from . import config
     from .tr_text import normalize_tr
-    # Rakam, saat, yüzde, para birimi, kısaltma: "16:00" -> "on altı", "%30" -> "yüzde otuz", "50 GB" -> "elli gigabayt".
-    # Test (12 cümle × 2, Whisper medium ile geri dinleme): kelime hata oranı %9,4 -> %2,9.
-    text = normalize_tr(text)
-    if voice_name == config.AGENT_VOICE and TTS_ENGINE == "chatterbox":
-        from . import chatterbox_tts
-        ex = next((v for k, v in _CB_EXAGGERATION if k in style.lower()), 0.5)
-        x, sr = _get("chatterbox", _load_chatterbox).synthesize(text, exaggeration=ex)
-        return float_to_wav((x / (np.max(np.abs(x)) + 1e-6) * 0.9).astype(np.float32), sr)
+    # ElevenLabs doğal Türkçe sayıları/birimleri (%30, 50 GB, 240 TL, 4 saat) kendi akıcı okur;
+    # normalize_tr yalnızca bunları okuyamayan Piper/Chatterbox için uygulanır.
     if voice_name == config.AGENT_VOICE and AGENT_TTS_ENGINE == "elevenlabs" and ELEVEN_KEY and AGENT_ELEVEN_VOICE:
         wav = eleven_tts(text, style, AGENT_ELEVEN_VOICE, model_id=AGENT_ELEVEN_MODEL)
         if wav:
@@ -915,6 +1273,14 @@ def tts(text: str, style: str, voice_name: str) -> bytes:
         wav = eleven_tts(text, style, ELEVEN_VOICES[voice_name])
         if wav:
             return wav
+    # Rakam, saat, yüzde, para birimi, kısaltma: "16:00" -> "on altı", "%30" -> "yüzde otuz", "50 GB" -> "elli gigabayt".
+    # Test (12 cümle × 2, Whisper medium ile geri dinleme): kelime hata oranı %9,4 -> %2,9.
+    text = normalize_tr(text)
+    if voice_name == config.AGENT_VOICE and TTS_ENGINE == "chatterbox":
+        from . import chatterbox_tts
+        ex = next((v for k, v in _CB_EXAGGERATION if k in style.lower()), 0.5)
+        x, sr = _get("chatterbox", _load_chatterbox).synthesize(text, exaggeration=ex)
+        return float_to_wav((x / (np.max(np.abs(x)) + 1e-6) * 0.9).astype(np.float32), sr)
     if voice_name == config.AGENT_VOICE:
         piper_name, base_pitch = AGENT_PIPER_VOICE, AGENT_PITCH
     else:

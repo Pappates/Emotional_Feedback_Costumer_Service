@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duygu Avcısı · Model Test & Kıyaslama</title>
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f4f3f0; --surface:#fcfcfb; --surface-2:#efeeea; --border:#dedcd6;
+  --text:#0b0b0b; --text-2:#52514e; --muted:#8a8984;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
+  --neg:#e34948; --warn:#eda100; --good:#1baf7a;
+  --cust:#fbe9df; --agent:#e3eefb; --sys:#e6f6ef;
+  --colA:#2a78d6; --colB:#1baf7a;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme: dark;
+    --bg:#121211; --surface:#1a1a19; --surface-2:#242422; --border:#33332f;
+    --text:#f0efec; --text-2:#c3c2b7; --muted:#8d8c84;
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70;
+    --neg:#e66767; --warn:#c98500; --good:#199e70;
+    --cust:#3a2519; --agent:#17283d; --sys:#152e23;
+    --colA:#3987e5; --colB:#199e70;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:14px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-bottom:1px solid var(--border);background:var(--surface)}
+h1{font-size:20px;margin:0}
+.sub{color:var(--text-2);font-size:13px}
+.badge{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid var(--border);color:var(--text-2);background:var(--surface-2)}
+header nav{margin-left:auto;display:flex;gap:14px;font-size:13px;flex-wrap:wrap}
+header nav a{color:var(--s1);text-decoration:none}
+header nav a:hover{text-decoration:underline}
+
+.wrap{max-width:1460px;margin:0 auto;padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+@media(max-width:900px){.wrap{padding:12px}}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.card h2{font-size:12px;margin:0 0 10px;color:var(--text-2);text-transform:uppercase;letter-spacing:.05em;display:flex;align-items:center;justify-content:space-between;gap:8px}
+
+select,button,textarea{font:inherit;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+select,button{padding:8px 12px}
+textarea{width:100%;padding:10px 12px;resize:vertical;min-height:70px;background:var(--surface-2)}
+button{cursor:pointer;transition:opacity .15s,transform .08s}
+button:hover:not(:disabled){opacity:.9}
+button:active:not(:disabled){transform:scale(.98)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--s1);color:#fff;border-color:transparent;font-weight:650}
+button.bench{background:var(--s3);color:#fff;border-color:transparent;font-weight:650}
+button.rec{background:var(--neg);color:#fff;border-color:transparent;font-weight:650;animation:pulse 1.1s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(227,73,72,.45)}50%{box-shadow:0 0 0 9px rgba(227,73,72,0)}}
+
+/* Model Selectors Row */
+.sel-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:860px){.sel-grid{grid-template-columns:1fr}}
+.model-box{padding:12px 14px;border-radius:11px;border:2px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;gap:8px}
+.model-box.a{border-color:color-mix(in srgb,var(--colA) 55%,var(--border))}
+.model-box.b{border-color:color-mix(in srgb,var(--colB) 55%,var(--border))}
+.model-box .title{font-weight:700;font-size:13.5px;display:flex;align-items:center;justify-content:space-between}
+.model-box label{font-size:11.5px;color:var(--text-2);display:block;margin-bottom:3px}
+.model-box select{width:100%}
+.presets{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.preset-btn{font-size:12px;padding:5px 10px;border-radius:99px;background:var(--surface-2)}
+
+/* Input & Scenarios */
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 10px}
+.chip-btn{font-size:12px;padding:5px 10px;border-radius:99px;background:var(--surface-2);border:1px solid var(--border);color:var(--text)}
+.chip-btn:hover{border-color:var(--s1)}
+.chip-btn.active{background:var(--agent);border-color:var(--s1);font-weight:600}
+.action-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+.audio-strip{display:none;margin-top:10px;padding:9px 12px;border-radius:10px;background:var(--cust);font-size:12.5px;gap:10px;align-items:center;flex-wrap:wrap}
+.audio-strip.show{display:flex}
+.audio-strip audio{height:28px;max-width:260px}
+
+/* Winner Banner */
+.summary-bar{display:none;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.summary-bar.show{display:grid}
+@media(max-width:860px){.summary-bar{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sum-kpi{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
+.sum-kpi .l{font-size:11px;color:var(--text-2);text-transform:uppercase;letter-spacing:.04em}
+.sum-kpi .v{font-size:17px;font-weight:750;margin-top:3px;font-variant-numeric:tabular-nums}
+.sum-kpi .h{font-size:11.5px;color:var(--muted);margin-top:2px}
+
+/* Side-by-side comparison columns */
+.cmp-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:960px){.cmp-grid{grid-template-columns:1fr}}
+.res-card{background:var(--surface);border:2px solid var(--border);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;min-height:240px}
+.res-card.a{border-top:4px solid var(--colA)}
+.res-card.b{border-top:4px solid var(--colB)}
+.res-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px}
+.res-title{font-weight:750;font-size:14.5px}
+.pill-row{display:flex;flex-wrap:wrap;gap:6px}
+.pill{font-size:11.5px;padding:2px 8px;border-radius:99px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2)}
+.pill b{color:var(--text)}
+.pill.good{background:var(--sys);border-color:var(--good);color:var(--text)}
+.pill.bad{background:var(--cust);border-color:var(--neg);color:var(--text)}
+.pill.warn{border-color:var(--warn)}
+
+.gauge-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.gauge-num{font-size:32px;font-weight:750;font-variant-numeric:tabular-nums;line-height:1}
+.gauge-num small{font-size:14px;font-weight:500;color:var(--muted)}
+.gauge-tag{font-size:12.5px;font-weight:650;padding:3px 10px;border-radius:99px;border:1px solid var(--border);background:var(--surface-2)}
+.gauge-track{position:relative;height:12px;border-radius:99px;margin:8px 0 4px;background:linear-gradient(90deg,#1baf7a 0%,#6cc04a 25%,#eda100 50%,#eb6834 75%,#e34948 100%)}
+.gauge-pin{position:absolute;top:-4px;width:6px;height:20px;border-radius:3px;background:var(--text);box-shadow:0 0 0 2px var(--surface);transform:translateX(-50%);left:0%;transition:left .35s ease}
+
+.mini-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.mkpi{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:7px 9px}
+.mkpi .l{font-size:10.5px;color:var(--text-2)}
+.mkpi .v{font-size:14.5px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+
+.sem-box{padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:var(--surface-2);font-size:12.5px}
+.sem-box.hit{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--surface))}
+.agent-bubble{padding:11px 13px;border-radius:11px;background:var(--agent);font-size:13.5px}
+.agent-bubble .who{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--text-2);font-weight:650;margin-bottom:5px}
+.agent-bubble audio{width:100%;height:30px;margin-top:8px}
+.ticket{padding:7px 10px;border-radius:8px;background:var(--sys);border:1px solid var(--good);font-size:12px}
+
+.bar-row{display:grid;grid-template-columns:80px 1fr 40px;gap:6px;align-items:center;font-size:11.5px;margin:3px 0}
+.bar-bg{height:8px;background:var(--surface-2);border-radius:99px;overflow:hidden}
+.bar-fg{height:100%;border-radius:99px;background:var(--s1)}
+.bar-fg.ang{background:var(--neg)}
+.bar-fg.pos{background:var(--good)}
+
+/* Benchmark Table */
+#benchCard{display:none}
+#benchCard.show{display:block}
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:10px}
+th,td{padding:8px 9px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+th{font-size:11px;text-transform:uppercase;color:var(--text-2);background:var(--surface-2)}
+.ok-mark{color:var(--good);font-weight:700}
+.no-mark{color:var(--neg);font-weight:700}
+.empty{color:var(--muted);text-align:center;padding:34px 12px;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Duygu Avcısı · Model Test & Kıyaslama</h1>
+  <span class="sub">Aynı Türkçe cümle veya ses kaydında iki modeli yan yana test et (anlama, deyim/kinaye, cevap, araç, hız)</span>
+  <nav>
+    <a href="/">Simülasyon</a>
+    <a href="/canli">Canlı Operatör</a>
+    <a href="/etiket">Etiketleme</a>
+    <a href="/raporlar">Raporlar</a>
+  </nav>
+</header>
+
+<div class="wrap">
+  <!-- 1. MODEL A vs MODEL B SEÇİMİ -->
+  <section class="card">
+    <h2>
+      <span>1. Kıyaslanacak Modelleri Seç (Model A vs Model B)</span>
+      <span style="display:flex;gap:8px;align-items:center">
+        <span class="badge" id="bilgeStatus">Modeller kontrol ediliyor…</span>
+        <button type="button" id="refreshBtn" style="padding:4px 10px;font-size:12px">🔄 Modelleri Yenile</button>
+      </span>
+    </h2>
+    <div class="sel-grid">
+      <div class="model-box a">
+        <div class="title"><span style="color:var(--colA)">🅰️ Model A (Referans / Mevcut)</span></div>
+        <div>
+          <label for="llmA">Diyalog & Anlama LLM</label>
+          <select id="llmA"></select>
+        </div>
+        <div>
+          <label for="engA">Türkçe Metin Duygu / Anlama Katmanı</label>
+          <select id="engA"></select>
+        </div>
+      </div>
+      <div class="model-box b">
+        <div class="title"><span style="color:var(--colB)">🅱️ Model B (Test Edilen · örn. TÜBİTAK BİLGE)</span></div>
+        <div>
+          <label for="llmB">Diyalog & Anlama LLM</label>
+          <select id="llmB"></select>
+        </div>
+        <div>
+          <label for="engB">Türkçe Metin Duygu / Anlama Katmanı</label>
+          <select id="engB"></select>
+        </div>
+      </div>
+    </div>
+    <div class="presets">
+      <span class="sub" style="font-weight:600">Hızlı Kıyaslama:</span>
+      <button type="button" class="preset-btn" id="pCloudVsBilge">☁️ Bulut LLM vs 🇹🇷 TÜBİTAK BİLGE-9B</button>
+      <button type="button" class="preset-btn" id="pBertVsBilgeEmbed">🧪 BERTurk-8 vs 🇹🇷 Bilge-embedding-1B</button>
+      <button type="button" class="preset-btn" id="pBertVsJudge">🧠 Standart vs LLM Deyim Yargıcı</button>
+      <button type="button" class="preset-btn" id="pLocalVsBilge">💻 gemma3:4b vs 🇹🇷 BİLGE-9B</button>
+    </div>
+    <div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <span class="sub" style="font-weight:650">⚡ Hızlandır · Uzak BİLGE GPU (Colab T4 · ~1–2 sn):</span>
+      <input type="text" id="colabUrl" placeholder="https://xxxx.trycloudflare.com/v1" style="flex:1;min-width:230px;padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:inherit;font-size:12.5px">
+      <input type="text" id="colabMdl" value="bilge-9b-talimat" style="width:150px;padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:inherit;font-size:12.5px" title="Uzak model adı">
+      <button type="button" id="colabConnectBtn" style="padding:6px 12px;font-size:12.5px;background:var(--s3);color:#fff;border-color:transparent;font-weight:650">⚡ GPU Bağla</button>
+      <button type="button" id="colabDisconnectBtn" style="display:none;padding:6px 10px;font-size:12px">✕ Kes</button>
+      <span class="sub" id="colabNote" style="font-size:11.5px">Notebook: <code>egitim/bilge_colab_sunucu.ipynb</code></span>
+    </div>
+  </section>
+
+  <!-- 2. TEST GİRDİSİ (METİN / HAZIR DEYİMLER / CANLI MİKROFON) -->
+  <section class="card">
+    <h2>2. Ortak Test Girdisi (Aynı Cümle veya Aynı Gerçek Ses Kaydı İki Modele Gider)</h2>
+    <div class="chips" id="scenarioChips"></div>
+    <textarea id="inputText" placeholder="Test etmek istediğin Türkçe cümleyi yaz veya yukarıdan bir test senaryosu seç…">İki gündür internet yok, müşteri hizmetlerini arıyorum açan yok; artık beynime kan sıçradı.</textarea>
+    <div class="audio-strip" id="audioStrip">
+      <span>🎙️ <b>Ses kaydı bağlı:</b></span>
+      <audio controls id="recAudio"></audio>
+      <span id="audioMeta" class="pill-row"></span>
+      <button type="button" id="clearAudioBtn" style="margin-left:auto;padding:4px 9px;font-size:12px">✕ Sesi kaldır (yalnızca metin)</button>
+    </div>
+    <div class="action-row">
+      <button type="button" class="primary" id="runBtn">⚔️ İki Modeli Kıyasla</button>
+      <button type="button" class="bench" id="benchBtn">📊 8'li Türkçe Benchmark Koştur</button>
+      <button type="button" id="micBtn">🎙️ Mikrofondan Söyle</button>
+      <input type="file" id="fileIn" accept="audio/*" hidden>
+      <button type="button" id="fileBtn">📁 Ses Dosyası Yükle</button>
+      <label style="display:inline-flex;gap:6px;align-items:center;font-size:12.5px;color:var(--text-2);cursor:pointer">
+        <input type="checkbox" id="ttsChk"> Cevapları sesli üret (TTS)
+      </label>
+      <span class="sub" id="statusLine" style="margin-left:auto">Hazır.</span>
+    </div>
+  </section>
+
+  <!-- 3. ÖZET KAZANAN ŞERİDİ -->
+  <section class="summary-bar" id="summaryBar">
+    <div class="sum-kpi"><div class="l">Hız Kıyaslaması</div><div class="v" id="sSpeed">–</div><div class="h" id="sSpeedH">&nbsp;</div></div>
+    <div class="sum-kpi"><div class="l">Öfke Algılama (0–4)</div><div class="v" id="sAnger">–</div><div class="h" id="sAngerH">&nbsp;</div></div>
+    <div class="sum-kpi"><div class="l">Sistem Araçları</div><div class="v" id="sTools">–</div><div class="h" id="sToolsH">&nbsp;</div></div>
+    <div class="sum-kpi"><div class="l">Türkçe & Kural Kalitesi</div><div class="v" id="sQual">–</div><div class="h" id="sQualH">&nbsp;</div></div>
+  </section>
+
+  <!-- 4. YAN YANA MODEL A vs MODEL B SONUÇLARI -->
+  <section class="cmp-grid">
+    <div class="res-card a" id="cardA">
+      <div class="empty"><b>🅰️ Model A</b> sonucu burada görünecek.</div>
+    </div>
+    <div class="res-card b" id="cardB">
+      <div class="empty"><b>🅱️ Model B</b> sonucu burada görünecek.</div>
+    </div>
+  </section>
+
+  <!-- 5. 8'Lİ TOPLU TÜRKÇE BENCHMARK TABLOSU -->
+  <section class="card" id="benchCard">
+    <h2>
+      <span>📊 8'li Türkçe Deyim, Kinaye & Çağrı Merkezi Benchmark Sonuçları</span>
+      <span class="badge" id="benchProg">–</span>
+    </h2>
+    <div class="summary-bar show" id="benchSummary" style="margin-bottom:10px"></div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>Senaryo</th>
+            <th>Beklenen</th>
+            <th>🅰️ Model A (Öfke · Araç · Süre)</th>
+            <th>🅱️ Model B (Öfke · Araç · Süre)</th>
+            <th>Cevap Kıyaslaması</th>
+          </tr>
+        </thead>
+        <tbody id="benchBody"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SER_NAMES = {angry: 'Öfke', neutral: 'Nötr', happy: 'Mutluluk', sad: 'Üzüntü', disgusted: 'Tiksinti', fearful: 'Korku'};
+
+let CATALOG = null;
+let SCENARIOS = [];
+let ACTIVE_SCENARIO = null;
+let AUDIO_CTX_DATA = null;  // {akustik, ser, ses}
+let REC = null, BUSY = false;
+
+function angerColor(v){
+  if(v >= 3.0) return '#e34948';
+  if(v >= 2.0) return '#eb6834';
+  if(v >= 1.5) return '#eda100';
+  if(v >= 0.8) return '#8fb838';
+  return '#1baf7a';
+}
+
+function setBusy(on, msg){
+  BUSY = on;
+  $('runBtn').disabled = on;
+  $('benchBtn').disabled = on;
+  $('micBtn').disabled = on && !REC;
+  $('fileBtn').disabled = on;
+  if(msg) $('statusLine').innerHTML = msg;
+}
+
+function populateSelect(sel, items, preferredId){
+  const prev = sel.value;
+  sel.innerHTML = items.map(m =>
+    `<option value="${E(m.id)}" ${m.hazir ? '' : 'disabled'}>${E(m.ad)}</option>`
+  ).join('');
+  if(preferredId && items.some(x => x.id === preferredId && x.hazir)) sel.value = preferredId;
+  else if(prev && items.some(x => x.id === prev && x.hazir)) sel.value = prev;
+  else {
+    const first = items.find(x => x.hazir);
+    if(first) sel.value = first.id;
+  }
+}
+
+async function loadModels(initial = false){
+  try{
+    CATALOG = await (await fetch('/api/models')).json();
+    const llms = CATALOG.llm_modeller || [];
+    const engs = CATALOG.metin_motorlari || [];
+    const cloud = llms.find(m => m.saglayici === 'api' && m.hazir);
+    const bilge = llms.find(m => m.yerli && m.hazir);
+    const localAlt = llms.find(m => m.saglayici === 'ollama' && m.hazir && !m.yerli);
+
+    populateSelect($('llmA'), llms, initial ? (cloud?.id || llms.find(x => x.hazir)?.id) : null);
+    populateSelect($('llmB'), llms, initial ? (bilge?.id || localAlt?.id || llms.find(x => x.hazir)?.id) : null);
+    populateSelect($('engA'), engs, initial ? 'standart' : null);
+    populateSelect($('engB'), engs, initial ? (CATALOG.bilge_embed_hazir ? 'bilge_embed' : 'llm_judge') : null);
+
+    const bChat = CATALOG.bilge_chat_hazir ? '✓ BİLGE-9B hazır' : '⏳ BİLGE-9B indiriliyor';
+    const bEmb = CATALOG.bilge_embed_hazir ? '✓ Bilge-embed-1B hazır' : '⏳ Bilge-embed-1B indiriliyor';
+    const rg = CATALOG.remote_gpu || {};
+    $('bilgeStatus').textContent = (rg.bagli ? '⚡ Colab GPU bağlı · ' : '') + `${bChat} · ${bEmb}`;
+    $('bilgeStatus').style.borderColor = (CATALOG.bilge_chat_hazir && CATALOG.bilge_embed_hazir) ? 'var(--good)' : 'var(--warn)';
+    if(rg.bagli){
+      $('colabUrl').value = rg.url || '';
+      $('colabMdl').value = rg.model || 'bilge-9b-talimat';
+      $('colabDisconnectBtn').style.display = 'inline-block';
+      $('colabNote').innerHTML = `<b style="color:var(--good)">✓ Bağlı:</b> ${E(rg.model)}`;
+    } else {
+      $('colabDisconnectBtn').style.display = 'none';
+    }
+  }catch(e){
+    $('bilgeStatus').textContent = 'Model listesi alınamadı';
+  }
+}
+
+async function loadScenarios(){
+  const d = await (await fetch('/api/model-test/senaryolar')).json();
+  SCENARIOS = d.senaryolar || [];
+  $('scenarioChips').innerHTML = SCENARIOS.map((s, i) =>
+    `<button type="button" class="chip-btn ${i===0?'active':''}" data-idx="${i}" title="${E(s.not)}">${E(s.etiket)}</button>`
+  ).join('');
+  ACTIVE_SCENARIO = SCENARIOS[0] || null;
+  $('scenarioChips').querySelectorAll('.chip-btn').forEach(btn => {
+    btn.onclick = () => {
+      const idx = Number(btn.dataset.idx);
+      ACTIVE_SCENARIO = SCENARIOS[idx];
+      $('inputText').value = ACTIVE_SCENARIO.metin;
+      clearAudio();
+      $('scenarioChips').querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    };
+  });
+}
+
+// Presets
+$('pCloudVsBilge').onclick = () => {
+  if(!CATALOG) return;
+  const llms = CATALOG.llm_modeller || [];
+  const cloud = llms.find(m => m.saglayici === 'api' && m.hazir);
+  const bilge = llms.find(m => m.yerli && m.hazir) || llms.find(m => m.saglayici === 'ollama' && m.hazir);
+  if(cloud) $('llmA').value = cloud.id;
+  if(bilge) $('llmB').value = bilge.id;
+  $('engA').value = 'standart';
+  $('engB').value = 'llm_judge';
+};
+$('pBertVsBilgeEmbed').onclick = () => {
+  if(!CATALOG) return;
+  $('llmB').value = $('llmA').value;
+  $('engA').value = 'standart';
+  $('engB').value = CATALOG.bilge_embed_hazir ? 'bilge_embed' : 'llm_judge';
+};
+$('pBertVsJudge').onclick = () => {
+  $('llmB').value = $('llmA').value;
+  $('engA').value = 'standart';
+  $('engB').value = 'llm_judge';
+};
+$('pLocalVsBilge').onclick = () => {
+  if(!CATALOG) return;
+  const llms = CATALOG.llm_modeller || [];
+  const gemma = llms.find(m => m.hazir && m.model.includes('gemma')) || llms.find(m => m.saglayici === 'ollama' && m.hazir && !m.yerli);
+  const bilge = llms.find(m => m.yerli && m.hazir);
+  if(gemma) $('llmA').value = gemma.id;
+  if(bilge) $('llmB').value = bilge.id;
+  $('engA').value = 'llm_judge';
+  $('engB').value = 'llm_judge';
+};
+$('refreshBtn').onclick = () => loadModels(false);
+
+$('colabConnectBtn').onclick = async () => {
+  const url = $('colabUrl').value.trim();
+  const model = $('colabMdl').value.trim() || 'bilge-9b-talimat';
+  if(!url){ $('colabNote').innerHTML = '<b style="color:var(--neg)">Önce Colab URL yapıştır.</b>'; return; }
+  $('colabConnectBtn').disabled = true;
+  $('colabNote').textContent = 'Colab GPU doğrulanıyor…';
+  try{
+    const res = await fetch('/api/models/remote', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({url, model})
+    });
+    const d = await res.json();
+    if(!res.ok) throw new Error(d.detail || res.statusText);
+    await loadModels(false);
+    $('llmB').value = 'remote:' + d.model;
+    $('colabNote').innerHTML = `<b style="color:var(--good)">✓ Colab T4 GPU bağlandı (${E(d.model)}) · Model B seçildi!</b>`;
+  }catch(e){
+    $('colabNote').innerHTML = `<b style="color:var(--neg)">Bağlantı hatası:</b> ${E(e.message)}`;
+  }finally{
+    $('colabConnectBtn').disabled = false;
+  }
+};
+$('colabDisconnectBtn').onclick = async () => {
+  await fetch('/api/models/remote', {method: 'DELETE'});
+  $('colabNote').innerHTML = 'Bağlantı kesildi · Notebook: <code>egitim/bilge_colab_sunucu.ipynb</code>';
+  await loadModels(false);
+};
+
+// Audio capture & upload (shared single transcription for fair comparison)
+function clearAudio(){
+  AUDIO_CTX_DATA = null;
+  $('audioStrip').classList.remove('show');
+  $('recAudio').src = '';
+  $('audioMeta').innerHTML = '';
+}
+$('clearAudioBtn').onclick = clearAudio;
+
+function encodeWav(chunks, sr){
+  const n = chunks.reduce((a, c) => a + c.length, 0);
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0,'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8,'WAVE'); w(12,'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36,'data'); v.setUint32(40, n * 2, true);
+  let o = 44;
+  for(const c of chunks) for(let i = 0; i < c.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 32767, true);
+  return new Blob([buf], {type: 'audio/wav'});
+}
+function resampleLinear(samples, fromSr, toSr){
+  if(fromSr === toSr) return samples;
+  const ratio = fromSr / toSr, len = Math.max(1, Math.round(samples.length / ratio));
+  const out = new Float32Array(len);
+  for(let i = 0; i < len; i++){
+    const idx = i * ratio, i0 = Math.floor(idx), i1 = Math.min(samples.length - 1, i0 + 1), frac = idx - i0;
+    out[i] = samples[i0] * (1 - frac) + samples[i1] * frac;
+  }
+  return out;
+}
+
+async function transcribeBlob(blob){
+  setBusy(true, 'Ses kaydı Whisper + e2v_ince ile çözülüyor (iki model aynı sesle test edilecek)…');
+  try{
+    const res = await fetch('/api/model-test/transcribe', {method: 'POST', body: blob, headers: {'Content-Type': 'audio/wav'}});
+    const d = await res.json();
+    if(!res.ok) throw new Error(d.detail || res.statusText);
+    AUDIO_CTX_DATA = {akustik: d.akustik, ser: d.ser, ses: d.ses};
+    $('inputText').value = d.transkript || '';
+    ACTIVE_SCENARIO = null;
+    $('scenarioChips').querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
+    $('recAudio').src = d.ses;
+    const angP = Math.round(((d.ser?.olasiliklar || {}).angry || 0) * 100);
+    $('audioMeta').innerHTML = `
+      <span class="pill">Ses e2v öfke: <b>%${angP}</b></span>
+      <span class="pill">Enerji: <b>${d.akustik?.enerji_db ?? '–'} dB</b></span>
+      <span class="pill">Çözüm: <b>${d.ms} ms</b></span>`;
+    $('audioStrip').classList.add('show');
+    setBusy(false, 'Ses hazır! İki modelde kıyaslanıyor…');
+    await runComparison();
+  }catch(err){
+    setBusy(false, '<b style="color:var(--neg)">Ses hatası:</b> ' + E(err.message));
+  }
+}
+
+$('micBtn').onclick = async () => {
+  if(REC){
+    const r = REC; REC = null;
+    try{ r.proc.onaudioprocess = null; r.src.disconnect(); r.proc.disconnect(); r.stream.getTracks().forEach(t => t.stop()); await r.ctx.close(); }catch(_){}
+    $('micBtn').textContent = '🎙️ Mikrofondan Söyle';
+    $('micBtn').classList.remove('rec');
+    const total = r.chunks.reduce((a, c) => a + c.length, 0);
+    const merged = new Float32Array(total);
+    let off = 0; for(const c of r.chunks){ merged.set(c, off); off += c.length; }
+    const pcm16k = resampleLinear(merged, r.sr, 16000);
+    if(pcm16k.length < 3200){ $('statusLine').textContent = 'Kayıt çok kısa.'; return; }
+    await transcribeBlob(encodeWav([pcm16k], 16000));
+    return;
+  }
+  if(BUSY) return;
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: false}});
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if(ctx.state === 'suspended') await ctx.resume();
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    const chunks = [], t0 = Date.now();
+    proc.onaudioprocess = e => {
+      if(!REC) return;
+      chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      $('statusLine').textContent = `Kaydediliyor (${((Date.now() - t0)/1000).toFixed(1)} sn)… Bitince tekrar bas.`;
+      if(Date.now() - t0 > 18000) $('micBtn').click();
+    };
+    src.connect(proc); proc.connect(ctx.destination);
+    REC = {stream, ctx, src, proc, chunks, sr: ctx.sampleRate};
+    $('micBtn').textContent = '■ Kaydı Bitir & Kıyasla';
+    $('micBtn').classList.add('rec');
+  }catch(e){
+    $('statusLine').innerHTML = '<b style="color:var(--neg)">Mikrofon açılamadı:</b> ' + E(e.message);
+  }
+};
+
+$('fileBtn').onclick = () => $('fileIn').click();
+$('fileIn').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if(!f || BUSY) return;
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const dec = await ctx.decodeAudioData(await f.arrayBuffer());
+    const pcm16k = resampleLinear(dec.getChannelData(0), dec.sampleRate, 16000);
+    await ctx.close();
+    await transcribeBlob(encodeWav([pcm16k], 16000));
+  }catch(err){
+    $('statusLine').innerHTML = '<b style="color:var(--neg)">Dosya hatası:</b> ' + E(err.message);
+  }
+};
+
+function labelFor(selId){
+  const el = $(selId);
+  return el.options[el.selectedIndex]?.textContent || el.value;
+}
+
+function renderBarsHTML(pairs, angryKeys){
+  if(!pairs.length) return '<span class="sub">Veri yok</span>';
+  return pairs.map(([k, p]) => {
+    const pct = Math.round(p * 100);
+    const cls = angryKeys.includes(k) ? 'ang' : (k === 'mutluluk' || k === 'happy' || k === 'sevgi') ? 'pos' : '';
+    return `<div class="bar-row"><span>${E(SER_NAMES[k] || k)}</span><div class="bar-bg"><div class="bar-fg ${cls}" style="width:${pct}%"></div></div><span style="text-align:right;color:var(--text-2)">%${pct}</span></div>`;
+  }).join('');
+}
+
+function renderSideCard(el, sideLabel, llmLabel, engLabel, d){
+  const an = d.analiz || {}, od = an.ofke_detay || {}, ps = an.psikoloji || {}, la = an.lokal_ayrinti || {}, m = d.metrikler || {};
+  const ofke = Number(an.ofke ?? 0);
+  const col = angerColor(ofke);
+  const bilge = la.bilge_anlamsal;
+  const judge = la.llm_anlama;
+
+  let semHTML = '';
+  if(bilge){
+    const pct = Math.round((bilge.ofke_olasilik || 0) * 100);
+    semHTML += `<div class="sem-box ${pct >= 45 ? 'hit' : ''}">
+      <b>🇹🇷 TÜBİTAK Bilge-embedding-1B Anlamsal Skoru: %${pct}</b> (${bilge.ms} ms)<br>
+      <span class="sub">Öfke benzerlik: ${bilge.benzerlik_ofke} · Sakin: ${bilge.benzerlik_sakin} · Üzüntü: ${bilge.benzerlik_uzuntu} · Fark: ${bilge.fark >= 0 ? '+' : ''}${bilge.fark}</span>
+    </div>`;
+  }
+  if(judge){
+    if(judge.hata){
+      semHTML += `<div class="sem-box"><b>🧠 LLM Anlama Yargıcı Hatası:</b> ${E(judge.hata)}</div>`;
+    } else {
+      semHTML += `<div class="sem-box ${judge.deyim_veya_kinaye ? 'hit' : ''}">
+        <b>🧠 Türkçe Anlama Yargıcı: ${judge.ofke_skoru.toFixed(2)} / 4</b> (${E(judge.duygu)} · ${judge.ms} ms)
+        ${judge.deyim_veya_kinaye ? ` · <span class="pill warn"><b>Deyim/Kinaye:</b> ${E(judge.tespit_edilen_ifade || 'tespit edildi')}</span>` : ''}
+        <div class="sub" style="margin-top:3px">${E(judge.gerekce)}</div>
+      </div>`;
+    }
+  }
+
+  const toolsHTML = (d.islemler || []).length
+    ? d.islemler.map(x => `<div class="ticket"><b>${x.ikon} ${E(x.ad)}</b> · ${E(x.sonuc)}</div>`).join('')
+    : '<span class="sub">Sistem aracı açılmadı (gerekli görülmedi).</span>';
+
+  const kuralErr = (d.kural_disi_soz || []).length;
+  const trErr = (d.bozuk_turkce || []).length;
+  const tePairs = Object.entries((la.metin_duygu_modeli || {}).olasiliklar || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
+
+  el.innerHTML = `
+    <div class="res-head">
+      <div>
+        <div class="res-title">${sideLabel} · ${E(llmLabel)}</div>
+        <div class="sub" style="font-size:11.5px">${E(engLabel)}</div>
+      </div>
+      <div class="pill-row">
+        <span class="pill">Analiz: <b>${m.analiz_ms} ms</b></span>
+        <span class="pill">LLM: <b>${m.llm_ms} ms</b></span>
+        <span class="pill"><b>${m.toplam_ms} ms</b> toplam</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="gauge-top">
+        <div class="gauge-num" style="color:${col}">${ofke.toFixed(2)}<small> / 4.00</small></div>
+        <div class="gauge-tag" style="border-color:${col}">${E((od.ad || '–').toUpperCase())}</div>
+      </div>
+      <div class="gauge-track"><div class="gauge-pin" style="left:${Math.min(100, Math.max(0, (ofke/4)*100))}%"></div></div>
+      <div class="pill-row" style="margin-top:6px">
+        <span class="pill">Metin skoru: <b>${od.metin != null ? od.metin.toFixed(2) : '–'}</b></span>
+        <span class="pill">Ses skoru: <b>${od.ses != null ? od.ses.toFixed(2) : 'yok'}</b></span>
+        <span class="pill">BERTurk öfke: <b>%${Math.round(((la.metin_duygu_modeli||{}).ofke_olasilik||0)*100)}</b></span>
+      </div>
+    </div>
+
+    ${semHTML}
+
+    <div class="mini-kpis">
+      <div class="mkpi"><div class="l">Valens</div><div class="v">${an.valens >= 0 ? '+' : ''}${Number(an.valens ?? 0).toFixed(2)}</div></div>
+      <div class="mkpi"><div class="l">Churn</div><div class="v">%${Math.round((an.churn_riski || 0) * 100)}</div></div>
+      <div class="mkpi"><div class="l">Psikoloji</div><div class="v" style="font-size:12.5px">${E(ps.kategori || '–')}</div></div>
+      <div class="mkpi"><div class="l">Konu</div><div class="v" style="font-size:12px">${E((an.konu || '–').replace('_',' '))}</div></div>
+    </div>
+
+    <div class="agent-bubble">
+      <div class="who"><span>Operatör Yanıtı · ${E(d.strateji)}</span><span>${E(d.ton)}</span></div>
+      ${d.hata ? `<div style="color:var(--neg)"><b>LLM Hatası:</b> ${E(d.hata)}</div>` : `<div>${E(d.cevap)}</div>`}
+      <div class="pill-row" style="margin-top:7px">
+        <span class="pill">${m.kelime} kelime · ${m.cumle} cümle</span>
+        <span class="pill">${m.kar_sn} kar/sn</span>
+        <span class="pill ${kuralErr ? 'bad' : 'good'}">${kuralErr ? '⚠ Kural ihlali: ' + E(d.kural_disi_soz.join(', ')) : '✓ Kural uyumlu'}</span>
+        <span class="pill ${trErr ? 'bad' : 'good'}">${trErr ? '⚠ Türkçe: ' + E(d.bozuk_turkce.join(', ')) : '✓ Temiz Türkçe'}</span>
+      </div>
+      ${d.ses ? `<audio controls src="${d.ses}"></audio>` : ''}
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <div class="sub" style="font-size:11.5px;font-weight:650;text-transform:uppercase">Açılan Sistem Araçları (${(d.islemler||[]).length})</div>
+      ${toolsHTML}
+    </div>
+
+    <div>
+      <div class="sub" style="font-size:11px;font-weight:650;text-transform:uppercase;margin-bottom:3px">BERTurk-8 Olasılıkları</div>
+      ${renderBarsHTML(tePairs, ['öfke', 'tiksinti', 'anger', 'disgust'])}
+    </div>`;
+}
+
+function renderSummary(a, b){
+  $('summaryBar').classList.add('show');
+  const ta = a.metrikler.toplam_ms, tb = b.metrikler.toplam_ms;
+  const faster = ta <= tb ? '🅰️ Model A daha hızlı' : '🅱️ Model B daha hızlı';
+  const ratio = (Math.max(ta, tb) / Math.max(1, Math.min(ta, tb))).toFixed(1);
+  $('sSpeed').textContent = faster;
+  $('sSpeedH').textContent = `A: ${ta} ms · B: ${tb} ms (${ratio}× fark)`;
+
+  const oa = a.analiz.ofke, ob = b.analiz.ofke;
+  $('sAnger').textContent = `A: ${oa.toFixed(2)}  vs  B: ${ob.toFixed(2)}`;
+  const diff = ob - oa;
+  $('sAngerH').textContent = Math.abs(diff) < 0.15 ? 'İki model benzer öfke gördü' : (diff > 0 ? `B modeli +${diff.toFixed(2)} daha yüksek öfke yakaladı` : `A modeli +${(-diff).toFixed(2)} daha yüksek öfke yakaladı`);
+
+  const arA = (a.islemler || []).map(x => x.ad).join(', ') || 'yok';
+  const arB = (b.islemler || []).map(x => x.ad).join(', ') || 'yok';
+  $('sTools').textContent = `A: ${(a.islemler||[]).length} araç · B: ${(b.islemler||[]).length} araç`;
+  $('sToolsH').textContent = `A: ${arA} | B: ${arB}`;
+
+  const qA = (a.kural_disi_soz||[]).length + (a.bozuk_turkce||[]).length;
+  const qB = (b.kural_disi_soz||[]).length + (b.bozuk_turkce||[]).length;
+  $('sQual').textContent = qA === qB ? (qA === 0 ? 'İkisi de ✓ temiz' : `İkisinde de ${qA} uyarı`) : (qA < qB ? '🅰️ A daha temiz' : '🅱️ B daha temiz');
+  $('sQualH').textContent = `A hata: ${qA} · B hata: ${qB}`;
+}
+
+async function callSide(metin, model_spec, metin_motor){
+  const res = await fetch('/api/model-test/run', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      metin, model_spec, metin_motor,
+      akustik: AUDIO_CTX_DATA?.akustik || null,
+      ser: AUDIO_CTX_DATA?.ser || null,
+      sesli: $('ttsChk').checked,
+    }),
+  });
+  const d = await res.json();
+  if(!res.ok) throw new Error(d.detail || res.statusText);
+  return d;
+}
+
+async function runComparison(){
+  const metin = $('inputText').value.trim();
+  if(!metin){ $('statusLine').textContent = 'Lütfen önce bir metin gir.'; return; }
+  const llmA = $('llmA').value, engA = $('engA').value;
+  const llmB = $('llmB').value, engB = $('engB').value;
+  const lblA = labelFor('llmA'), lblB = labelFor('llmB');
+  const eLblA = labelFor('engA'), eLblB = labelFor('engB');
+
+  setBusy(true, '🅰️ Model A ve 🅱️ Model B çalıştırılıyor… (yerel 9B model CPU’da 10–25 sn sürebilir)');
+  $('cardA').innerHTML = `<div class="empty">⏳ <b>🅰️ ${E(lblA)}</b> çalışıyor…</div>`;
+  $('cardB').innerHTML = `<div class="empty">⏳ <b>🅱️ ${E(lblB)}</b> çalışıyor…</div>`;
+
+  try{
+    // A önce biterse hemen ekrana bas, B çalışmaya devam etsin (bulut vs yerel için akıcı UX)
+    const pA = callSide(metin, llmA, engA).then(d => { renderSideCard($('cardA'), '🅰️ A', lblA, eLblA, d); return d; });
+    const pB = callSide(metin, llmB, engB).then(d => { renderSideCard($('cardB'), '🅱️ B', lblB, eLblB, d); return d; });
+    const [resA, resB] = await Promise.all([pA, pB]);
+    renderSummary(resA, resB);
+    setBusy(false, `Kıyaslama tamamlandı · A: ${resA.metrikler.toplam_ms} ms · B: ${resB.metrikler.toplam_ms} ms.`);
+  }catch(err){
+    setBusy(false, '<b style="color:var(--neg)">Hata:</b> ' + E(err.message));
+  }
+}
+
+$('runBtn').onclick = runComparison;
+
+// 8-scenario batch benchmark
+function inRange(v, rng){ return v >= rng[0] && v <= rng[1]; }
+function toolsMatch(gotList, wantList){
+  const got = new Set((gotList || []).map(x => x.arac));
+  if(!wantList.length) return got.size === 0;
+  return wantList.every(w => got.has(w));
+}
+
+$('benchBtn').onclick = async () => {
+  if(BUSY || !SCENARIOS.length) return;
+  const llmA = $('llmA').value, engA = $('engA').value;
+  const llmB = $('llmB').value, engB = $('engB').value;
+  const lblA = labelFor('llmA'), lblB = labelFor('llmB');
+
+  $('benchCard').classList.add('show');
+  $('benchBody').innerHTML = '';
+  $('benchSummary').innerHTML = '';
+  setBusy(true, `8'li Türkçe benchmark çalışıyor (0/${SCENARIOS.length})…`);
+
+  const stats = {
+    A: {angerOk: 0, toolOk: 0, ms: 0, llmMs: 0, err: 0},
+    B: {angerOk: 0, toolOk: 0, ms: 0, llmMs: 0, err: 0},
+  };
+
+  try{
+    for(let i = 0; i < SCENARIOS.length; i++){
+      const s = SCENARIOS[i];
+      $('benchProg').textContent = `${i + 1} / ${SCENARIOS.length} · ${s.etiket}`;
+      $('statusLine').textContent = `Benchmark (${i + 1}/${SCENARIOS.length}): "${s.etiket}" çalışıyor…`;
+
+      const a = await callSide(s.metin, llmA, engA);
+      const b = await callSide(s.metin, llmB, engB);
+
+      const aAng = inRange(a.analiz.ofke, s.beklenen_ofke);
+      const bAng = inRange(b.analiz.ofke, s.beklenen_ofke);
+      const aTool = toolsMatch(a.islemler, s.beklenen_arac);
+      const bTool = toolsMatch(b.islemler, s.beklenen_arac);
+
+      stats.A.angerOk += aAng ? 1 : 0; stats.A.toolOk += aTool ? 1 : 0;
+      stats.A.ms += a.metrikler.toplam_ms; stats.A.llmMs += a.metrikler.llm_ms;
+      stats.A.err += (a.kural_disi_soz||[]).length + (a.bozuk_turkce||[]).length;
+
+      stats.B.angerOk += bAng ? 1 : 0; stats.B.toolOk += bTool ? 1 : 0;
+      stats.B.ms += b.metrikler.toplam_ms; stats.B.llmMs += b.metrikler.llm_ms;
+      stats.B.err += (b.kural_disi_soz||[]).length + (b.bozuk_turkce||[]).length;
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><b>${E(s.etiket)}</b><div class="sub" style="font-size:11.5px;margin-top:2px">"${E(s.metin)}"</div></td>
+        <td style="white-space:nowrap">Öfke: <b>${s.beklenen_ofke[0]}–${s.beklenen_ofke[1]}</b><br>Araç: <span class="sub">${s.beklenen_arac.join(', ') || 'yok'}</span></td>
+        <td>
+          <span class="${aAng?'ok-mark':'no-mark'}">${aAng?'✓':'✗'} Öfke ${a.analiz.ofke.toFixed(2)}</span><br>
+          <span class="${aTool?'ok-mark':'no-mark'}">${aTool?'✓':'✗'} ${(a.islemler||[]).map(x=>x.ad).join(', ') || 'yok'}</span><br>
+          <span class="sub">${a.metrikler.toplam_ms} ms (LLM ${a.metrikler.llm_ms} ms)</span>
+        </td>
+        <td>
+          <span class="${bAng?'ok-mark':'no-mark'}">${bAng?'✓':'✗'} Öfke ${b.analiz.ofke.toFixed(2)}</span><br>
+          <span class="${bTool?'ok-mark':'no-mark'}">${bTool?'✓':'✗'} ${(b.islemler||[]).map(x=>x.ad).join(', ') || 'yok'}</span><br>
+          <span class="sub">${b.metrikler.toplam_ms} ms (LLM ${b.metrikler.llm_ms} ms)</span>
+        </td>
+        <td style="font-size:12px">
+          <div><b style="color:var(--colA)">A:</b> ${E((a.cevap || a.hata || '').slice(0, 140))}</div>
+          <div style="margin-top:4px"><b style="color:var(--colB)">B:</b> ${E((b.cevap || b.hata || '').slice(0, 140))}</div>
+        </td>`;
+      $('benchBody').appendChild(tr);
+
+      const n = i + 1;
+      $('benchSummary').innerHTML = `
+        <div class="sum-kpi"><div class="l">Öfke & Deyim İsabeti</div><div class="v">A: ${stats.A.angerOk}/${n} · B: ${stats.B.angerOk}/${n}</div><div class="h">Beklenen 0–4 aralığı</div></div>
+        <div class="sum-kpi"><div class="l">Araç Seçim İsabeti</div><div class="v">A: ${stats.A.toolOk}/${n} · B: ${stats.B.toolOk}/${n}</div><div class="h">Doğru sistem aksiyonu</div></div>
+        <div class="sum-kpi"><div class="l">Ortalama Toplam Süre</div><div class="v">A: ${Math.round(stats.A.ms/n)} ms · B: ${Math.round(stats.B.ms/n)} ms</div><div class="h">LLM ort: A ${Math.round(stats.A.llmMs/n)} · B ${Math.round(stats.B.llmMs/n)} ms</div></div>
+        <div class="sum-kpi"><div class="l">Türkçe & Kural Hatası</div><div class="v">A: ${stats.A.err} · B: ${stats.B.err}</div><div class="h">${E(lblA)} vs ${E(lblB)}</div></div>`;
+    }
+    $('benchProg').textContent = `Tamamlandı (${SCENARIOS.length}/${SCENARIOS.length})`;
+    setBusy(false, '8\'li Türkçe benchmark tamamlandı!');
+  }catch(err){
+    setBusy(false, '<b style="color:var(--neg)">Benchmark hatası:</b> ' + E(err.message));
+  }
+};
+
+(async () => {
+  await Promise.all([loadModels(true), loadScenarios()]);
+})();
+</script>
+</body>
+</html>

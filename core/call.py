@@ -48,12 +48,12 @@ class LocalAgentReply(BaseModel):
     """Lokal (küçük) model için kısaltılmış şema. CPU'da üretim saniyede ~6-7 token: 'iç ses' alanı üretilen tokenlerin
     ~%30'unu alıyordu, bu yüzden lokal modda iç ses modele yazdırılmaz (stratejiden kısa bir not oluşturulur)."""
     araclar: list[Literal[TOOL_NAMES]] = Field(default_factory=list, max_length=2, description="Çalıştırılacak araçlar (0-2)")
-    cevap: str = Field(max_length=260, description="Müşteriye söyleyeceğin Türkçe cevap (en fazla 2 kısa cümle)")
+    cevap: str = Field(max_length=340, description="Müşteriye söyleyeceğin doğal, akıcı Türkçe cevap (2-3 kısa cümle)")
 
 
 class LocalAgentStreamReply(BaseModel):
     """Cümle cümle seslendirme için: cevap ÖNCE gelir ki ilk cümle araç listesini beklemeden seslendirilebilsin."""
-    cevap: str = Field(max_length=260, description="Müşteriye söyleyeceğin Türkçe cevap (en fazla 2 kısa cümle)")
+    cevap: str = Field(max_length=340, description="Müşteriye söyleyeceğin doğal, akıcı Türkçe cevap (2-3 kısa cümle)")
     araclar: list[Literal[TOOL_NAMES]] = Field(default_factory=list, max_length=2, description="Çalıştırılacak araçlar (0-2)")
 
 
@@ -137,11 +137,12 @@ FAREWELL = re.compile(r"iyi g[uü]nler|iyi ak[sş]amlar|te[sş]ekk[uü]r|sa[gğ]
 
 def closing_line(name: str, outcome: str) -> str:
     """Müşteri vedalaşınca asistanın resmi kapanışı (görüşme yarıda kesilmiş gibi bitmesin)."""
+    clean_name = re.sub(r"\s*\([^)]*\)", "", name or "").strip() or "efendim"
     if outcome == "ayrildi":
-        return (f"Yaşadığınız sorunlar için tekrar özür dilerim, {name}. Talebinizi ilgili birime iletiyorum. "
-                "İyi günler dilerim.")
-    return (f"Rica ederim, {name}. Yapılan işlemlerin kayıtları hesabınızda açık; başka bir konuda yardıma ihtiyacınız "
-            "olursa bize her zaman ulaşabilirsiniz. İyi günler dilerim.")
+        return (f"Yaşadığınız aksaklıklar için tekrar kusura bakmayın {clean_name}. Talebinizi ilgili birime iletiyorum, "
+                "iyi günler dilerim.")
+    return (f"Rica ederim {clean_name}, işlemlerinizin tamamı hesabınıza işlendi. Başka bir konuda desteğe ihtiyacınız "
+            "olursa her zaman buradayız, iyi günler dilerim.")
 _ASCII = str.maketrans("ıİşŞğĞüÜöÖçÇâÂ", "iissgguuoocc" + "aa")
 
 
@@ -154,13 +155,17 @@ def ascii_tr(s: str) -> str:
 # işledi, 1100+ token = 16 sn). Bu yüzden lokal modda kısa sistem promptu + son N mesaj + tek satırlık durum özeti.
 LOCAL_HISTORY = int(os.getenv("LOKAL_GECMIS", "4"))
 LOCAL_AGENT_SYSTEM = (
-    "Sen Deniz, bir telekom şirketinin müşteri temsilcisisin. Telefonda kısa, doğal Türkçe konuş; amacın sorunu gerçekten "
-    "çözmek. Her zaman resmi kal: müşteriye 'siz' diye hitap et, 'canım', 'abi', 'kardeşim', 'hocam' gibi samimi hitaplar "
-    "kullanma. Bilmediğin bir sebep uydurma (örneğin faturadaki ücretin nedenini tahmin etme); yalnızca işlemin sonucunu söyle. Yalnızca müşterinin söylediği sorun için işlem yap, işlemi tekrarlama, yapmadığın işlem için 'yaptım' deme, "
-    "işlem adlarını söyleme. Kurallar (dışında saat, süre, tutar uydurma): ariza_kaydi_ac: saha ekibi 4 saatte gelir. "
-    "teknisyen_randevusu: bugün 16-18 arası. hat_optimizasyonu: uzaktan, hız 100 Mbps. fatura_incele_iade: hatalı 240 TL "
-    "sonraki faturaya iade. nakil_islemi: 2 iş gününde aktif. kampanya_tanimla: 1 ay %30 indirim ve 50 GB. Para hesaba "
-    "yatırılamaz, fatura iptal edilemez.")
+    "Sen Deniz, bir telekom şirketinin deneyimli ve anlayışlı müşteri temsilcisisin. Telefonda gerçek bir insan gibi "
+    "sıcak, doğal ve akıcı konuşma Türkçesi kullan; 'uygulanmıştır', 'edilecektir', 'kaydedilmiştir' gibi soğuk bürokratik "
+    "kalıplar yerine 'hemen hallettim', 'ekibimiz ilgileniyor', 'bir sonraki faturanıza yansıyacak' gibi doğal ifadeler seç. "
+    "Saygılı kal ('siz' diye hitap et; 'canım', 'abi', 'kardeşim', 'hocam' yok). Müşterinin son cümlesindeki her soruya ve "
+    "siteme doğrudan yanıt ver; önceki turlarda söylediğin cümleleri, açtığın kayıtları ya da tanımladığın kampanyayı ASLA "
+    "tekrar tekrar söyleme. Bilmediğin bir fatura sebebini uydurma ama hat kesintisinde bölgedeki santral/hat arızasına "
+    "ekibin baktığını belirtebilirsin. Yalnızca müşterinin dile getirdiği sorun için araç çağır, aynı aracı iki kez çağırma, "
+    "araç adlarını müşteriye söyleme. Kurallar (dışında saat/süre/tutar uydurma): ariza_kaydi_ac: saha ekibi en geç 4 saat "
+    "içinde gelir. teknisyen_randevusu: bugün 16:00-18:00 arası. hat_optimizasyonu: uzaktan, hız 100 Mbps. fatura_incele_iade: "
+    "hatalı 240 TL bir sonraki faturaya iade. nakil_islemi: 2 iş gününde aktif. kampanya_tanimla: 1 ay %30 indirim ve 50 GB. "
+    "Para hesaba yatırılamaz, fatura iptal edilemez.")
 
 # Asistanın uydurma söz vermemesi için işlemlerin gerçek sonuçları (TOOLS içindeki sonuç metinleriyle tutarlı)
 COMPANY_FACTS = ("Arıza kaydı açılınca saha ekibi 4 saat içinde müdahale eder. Teknisyen randevusu bugün 16:00-18:00 "
@@ -367,6 +372,7 @@ class Call:
         self.last_mood_delta = 0.0
         self.mentioned: set[str] = set()
         self.done_since: int | None = None    # tüm sorunların çözüldüğü asistan turu
+        self._real_turn_idx = 0               # gerçek sesli senaryo (gercek_turlar) tur sayacı
 
     # ------------------------------------------------------------ yardımcılar
     @property
@@ -399,6 +405,42 @@ class Call:
 
     # ------------------------------------------------------------ müşteri turu
     def customer_turn(self) -> dict:
+        # Gerçek ses kayıtlı senaryo (örn. Ahmet Bey (Gerçek Ses)): sentetik müşteri sesi yerine kaydedilen gerçek WAV'lar
+        real_turns = self.p.get("gercek_turlar")
+        if real_turns and self.mode != "mock":
+            idx = min(self._real_turn_idx, len(real_turns) - 1)
+            t = real_turns[idx]
+            wav_path = config.DATA_DIR / "demo_senaryo" / t["wav"]
+            if wav_path.exists():
+                self._real_turn_idx += 1
+                prev_m = self.mood
+                self.mood = float(t["ruh_hali"])
+                self.last_mood_delta = self.mood - prev_m
+                info = {"ruh_hali_degisimi": round(self.last_mood_delta, 3)} if idx > 0 else {}
+                while self.current_issue and self.current_issue in self.resolved:
+                    self.issue_idx += 1
+                wav = wav_path.read_bytes()
+                url = f"/demo-ses/{t['wav']}"
+                text = t["metin"]
+                self._last_customer_wav = wav
+                self.history.append({"rol": "müşteri", "metin": text})
+                if self.current_issue:
+                    self.mentioned.add(self.current_issue)
+                if idx >= len(real_turns) - 1:
+                    self.ended = True
+                    self.outcome = "kaldi"
+                self.events.append({
+                    "tip": "musteri", "metin": text, "ses": url, "gercek_ruh_hali": round(self.mood, 4),
+                    "gercek_etiket": mood_label(self.mood), "tts_tonu": "gerçek insan kaydı",
+                    "konu": self.current_issue, "ruh_hali_bilesenleri": None, "bitti": self.ended,
+                    "sonuc": self.outcome, "yedek_cumle": False,
+                })
+                return {
+                    "rol": "musteri", "metin": text, "ses": url, "bitti": self.ended, "sonuc": self.outcome,
+                    "gercek_ruh_hali": round(self.mood, 3), "gercek_etiket": mood_label(self.mood),
+                    "tts_tonu": "gerçek insan kaydı", **info,
+                }
+
         info = {}
         bilesen = None
         if self.last_agent is not None:
@@ -613,13 +655,12 @@ class Call:
         bucket = 0 if self.mood < -0.5 else (1 if self.mood < 0 else 2)
         return MOCK_CUSTOMER[self.current_issue][bucket]
 
-    def _chat_history(self, me: str, window: int | None = None) -> list[dict]:
-        """Konuşmayı `me` ajanının bakış açısından sohbet rollerine çevirir (kendi sözleri: assistant, karşı taraf: user).
-        İşlem sonuçları asistanın kendi mesajına not olarak eklenir."""
+    def _chat_history(self, me: str, window: int | None = None, include_system: bool = True) -> list[dict]:
+        """Konuşmayı `me` ajanının bakış açısından temiz sohbet rollerine çevirir (kendi sözleri: assistant, karşı taraf: user)."""
         msgs: list[dict] = []
         for h in self.history:
             if h["rol"] == "sistem":
-                if me == "asistan" and msgs and msgs[-1]["role"] == "assistant":
+                if include_system and me == "asistan" and msgs and msgs[-1]["role"] == "assistant":
                     msgs[-1]["content"] += f" (İşlem sonucu: {h['metin']})"
                 continue
             role = "assistant" if h["rol"] == me else "user"
@@ -651,6 +692,7 @@ class Call:
         system, prompt, hist, _ = self._agent_prompt(s, t, an, ctx["director"])
         schema = LocalAgentStreamReply
         last_cust = next((h["metin"] for h in reversed(self.history) if h["rol"] == "müşteri"), "")
+        last_ag = next((h["metin"] for h in reversed(self.history) if h["rol"] == "asistan"), "")
         from . import local
         buf, emitted_upto, spoken, wavs, dropped, dropped_typos = "", 0, [], [], [], []
 
@@ -669,7 +711,7 @@ class Call:
                 if rule and rule not in spoken and not any(r in spoken for r in RULE_SENTENCE.values()):
                     return rule                        # yerine kurallardaki doğru süre söylenir
                 return None
-            if _similar(sentence, last_cust) > 0.55 or sentence in spoken:
+            if _similar(sentence, last_cust) > 0.55 or (last_ag and _similar(sentence, last_ag) > 0.65) or sentence in spoken:
                 return None
             typo = tr_check.bad_words(sentence)
             if typo:                                   # Türkçede olmayan kelime biçimi: bu cümle söylenmez
@@ -914,18 +956,36 @@ class Call:
             konu = an["konu"]
             tool_hint = (f" Açık konu: {ISSUES[konu]['ad']} -> araclar: {' ya da '.join(ISSUES[konu]['cozen'])}.")
         if self.mode == "lokal":
-            # Kısa sistem promptu + son birkaç mesaj + durum özeti (bkz. LOCAL_HISTORY açıklaması)
-            system = LOCAL_AGENT_SYSTEM
+            # Gerçek sohbet botu mimarisi: dinamik durum + strateji + yapılan işlemler SYSTEM promptuna gider;
+            # mesaj geçmişi tamamen temiz user/assistant konuşması olarak gönderilir (önbellek + sıfır rol kirliliği).
+            from . import local as _loc
             yapilan = sorted({TOOL_SPOKEN[re.match(r"\[(\w+)\]", h["metin"]).group(1)]
                               for h in self.history if h["rol"] == "sistem" and re.match(r"\[(\w+)\]", h["metin"])
                               and re.match(r"\[(\w+)\]", h["metin"]).group(1) in TOOL_SPOKEN})
-            prompt = (f"[YÖNERGE] Strateji: {STRATEGIES[s]['ad']} ({STRATEGIES[s]['talimat']}) Ton: {TONES[t]['ad']}. "
-                      f"Müşteri: {an['duygu']}, ayrılma riski %{an['churn_riski'] * 100:.0f}."
-                      + _psych_hint(an, "", self.anger_trend)
-                      + (f" UYARI: {director}" if director else "")
-                      + f" Yapılanlar: {', '.join(yapilan) or 'yok'}." + tool_hint
-                      + " En fazla 2 kısa cümleyle cevap ver; müşteriyi tekrarlama.")
-            hist = self._chat_history("asistan", window=LOCAL_HISTORY)
+            open_iss = [ISSUES[i]["ad"] for i in self.revealed_issues() if i not in self.resolved]
+            strat_talimat = STRATEGIES[s]["talimat"]
+            if s == "telafi_teklifi" and self.kampanya:
+                strat_talimat = ("Telafi kampanyası zaten önceki turda tanımlandı; kampanyayı veya %30/50 GB bilgisini "
+                                 "KESİNLİKLE tekrar söyleme. Müşterinin son sorusuna odaklanıp güven ver.")
+            clean_cust = re.sub(r"\s*\([^)]*\)", "", self.p["ad"]).strip()
+            durum_blogu = (
+                f"\n\n[ANLIK GÖRÜŞME DURUMU]\n"
+                f"- Müşteri adı: {clean_cust}\n"
+                f"- Müşterinin anlık duygusu: {an['duygu']}, ayrılma riski %{an['churn_riski'] * 100:.0f}."
+                + _psych_hint(an, "", self.anger_trend) + "\n"
+                f"- Bu turdaki yaklaşımın: {STRATEGIES[s]['ad']} ({strat_talimat}) | Ses tonu: {TONES[t]['ad']} ({TONES[t]['yazim']})\n"
+                + (f"- ACİL UYARI: {director}\n" if director else "")
+                + f"- Önceki turlarda ZATEN yapılan işlemler (sakın tekrar teklif etme / tekrar anlatma): {', '.join(yapilan) or 'yok'}\n"
+                + f"- Henüz çözülmemiş açık konular: {', '.join(open_iss) or 'tümü çözüldü'}\n"
+                + (f"- {tool_hint.strip()}\n" if tool_hint else "")
+                + "- SOHBET KURALI: Yukarıdaki tüm konuşma geçmişini okuyan ve hatırlayan gerçek bir insan gibi konuş. "
+                  "Müşterinin EN SON mesajındaki soruya veya siteme doğrudan, sıcak ve doğal 2-3 kısa cümleyle yanıt ver; "
+                  "kendi önceki mesajlarında zaten verdiğin bilgileri, süreleri ya da kampanyayı tekrarlama — konuşmayı ileri taşı."
+            )
+            system = LOCAL_AGENT_SYSTEM + durum_blogu
+            prompt = ""   # temiz sohbet: son user mesajı zaten hist içinde, üstüne [YÖNERGE] yapıştırma!
+            win = 24 if _loc.OPENAI_URL else LOCAL_HISTORY
+            hist = self._chat_history("asistan", window=win, include_system=False)
         else:
             hist = None
         schema = LocalAgentReply if self.mode == "lokal" else AgentReply
@@ -1013,13 +1073,15 @@ class Call:
             if keep != out["araclar"]:
                 print(f"[koruma] ilgisiz araç atlandı: {sorted(set(out['araclar']) - set(keep))}", flush=True)
             out["araclar"] = keep
-        if self.mode == "lokal" and not out["araclar"]:
+        if self.mode == "lokal" and len(out["araclar"]) < 2:
             low = ascii_tr(out["cevap"])
             open_issues = [i for i in self.revealed_issues() if i not in self.resolved]
             raw = ascii_tr(out.pop("_raw", out["cevap"]))
             for tool, pat in TOOL_HINTS.items():
+                if tool in out["araclar"]:
+                    continue
                 if (re.search(pat, low) or tool in raw) and len(out["araclar"]) < 2:
-                    useful = any(tool in ISSUES[i]["cozen"] for i in open_issues) or tool == "kampanya_tanimla"
+                    useful = any(tool in ISSUES[i]["cozen"] for i in open_issues) or (tool == "kampanya_tanimla" and not self.kampanya)
                     if useful:
                         out["araclar"].append(tool)
                         out["metinden_araclar"].append(tool)
@@ -1075,8 +1137,9 @@ def run_fast(global_model: GlobalModel, n: int, persona: str | None = None, seed
         global_model = GlobalModel(persist=False)
     out = []
     rng = random.Random(seed)
+    sim_pids = [k for k, v in PERSONAS.items() if not v.get("gercek_turlar")]
     for i in range(n):
-        pid = persona or rng.choice(list(PERSONAS))
+        pid = persona or rng.choice(sim_pids or list(PERSONAS))
         c = Call(pid, global_model, audio=False, mode="mock", seed=rng.randint(0, 10**9), policy=policy,
                  save_report=False)
         c.customer_turn()
