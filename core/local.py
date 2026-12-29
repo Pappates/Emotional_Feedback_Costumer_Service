@@ -542,10 +542,8 @@ def set_remote_gpu(url: str, model: str = "bilge-9b-talimat", api_key: str = "")
 def _friendly_ollama_label(name: str) -> tuple[str, bool]:
     low = name.lower()
     if "bilge" in low:
-        tag = name.split(":")[-1] if ":" in name else ""
-        short = "TÜBİTAK BİLGE-9B Talimat" if "talimat" in low else ("TÜBİTAK BİLGE-9B Kıvılcım" if "kivilcim" in low else "TÜBİTAK BİLGE-9B")
-        return f"🇹🇷 {short}" + (f" ({tag})" if tag and tag != "latest" else ""), True
-    return f"💻 Ollama · {name}", False
+        return "🇹🇷 Yerel CPU · BİLGE-9B (~22 sn)", True
+    return f"💻 Yerel CPU · {name}", False
 
 
 def _ollama_installed_models() -> list[dict]:
@@ -563,12 +561,12 @@ def list_available_models() -> dict:
     llms: list[dict] = []
     if OPENAI_URL and OPENAI_MODEL:
         llms.append({
-            "id": f"api:{OPENAI_MODEL}", "ad": f"☁️ Bulut API · {OPENAI_MODEL}",
+            "id": f"api:{OPENAI_MODEL}", "ad": f"☁️ Bulut · {OPENAI_MODEL} (~0.6 sn)",
             "saglayici": "api", "model": OPENAI_MODEL, "boyut_gb": None, "yerli": False, "hazir": True,
         })
     if REMOTE_URL and REMOTE_MODEL:
         llms.append({
-            "id": f"remote:{REMOTE_MODEL}", "ad": f"⚡ Colab GPU · {REMOTE_MODEL} (~1-2 sn)",
+            "id": f"remote:{REMOTE_MODEL}", "ad": f"⚡ Colab GPU · {REMOTE_MODEL} (~3 sn)",
             "saglayici": "remote", "model": REMOTE_MODEL, "boyut_gb": None,
             "yerli": "bilge" in REMOTE_MODEL.lower(), "hazir": True,
         })
@@ -599,9 +597,9 @@ def list_available_models() -> dict:
     # Bilge embedding model adı (tam eşleşme varsa onu kullan)
     embed_name = next((n for n in installed_names if "bilge" in n.lower() and "embed" in n.lower()), BILGE_EMBED_MODEL)
     text_engines = [
-        {"id": "standart", "ad": "Standart (BERTurk-8 + Sentiment-BERT)", "hazir": True, "yerli": False},
-        {"id": "bilge_embed", "ad": "🇹🇷 + TÜBİTAK Bilge-embedding-1B (Anlamsal Türkçe/Deyim)", "hazir": has_bilge_embed, "yerli": True, "model": embed_name},
-        {"id": "llm_judge", "ad": "🧠 + Seçili LLM Türkçe Anlama Yargıcı (Deyim & Kinaye)", "hazir": True, "yerli": False},
+        {"id": "standart", "ad": "Standart (Yalnız BERTurk-8)", "hazir": True, "yerli": False},
+        {"id": "bilge_embed", "ad": "🇹🇷 + Bilge-embed-1B (Anlamsal)", "hazir": has_bilge_embed, "yerli": True, "model": embed_name},
+        {"id": "llm_judge", "ad": "🧠 + Seçili Beyin (Deyim & Kinaye)", "hazir": True, "yerli": False},
     ]
     return {
         "aktif_llm": ACTIVE_LLM_SPEC,
@@ -638,21 +636,38 @@ def chat_json(system: str, prompt: str, schema: type[BaseModel], temperature: fl
         base_url = REMOTE_URL if provider == "remote" else OPENAI_URL
         hdrs = _remote_headers() if provider == "remote" else _openai_headers()
         t0 = time.time()
-        payload = {
-            "model": mdl,
-            "messages": _openai_messages(system, prompt, schema, history),
-            "temperature": round(temperature * TEMP_SCALE, 3),
-            "max_tokens": max(NUM_PREDICT, 512),
-            "response_format": {"type": "json_object"},
-            **_openai_extra(mdl),
-        }
-        req = urllib.request.Request(base_url + "/chat/completions", data=json.dumps(payload).encode("utf-8"),
-                                     headers=hdrs, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=90) as r:
-                out = json.loads(r.read().decode("utf-8"))
-        except Exception as e:  # noqa: BLE001
-            raise _openai_error(e, mdl) from e
+        extra = dict(_openai_extra(mdl))
+        if provider == "remote":
+            extra["frequency_penalty"] = 0.15
+        last_err: Exception | None = None
+        out = None
+        for attempt in range(2):
+            payload = {
+                "model": mdl,
+                "messages": _openai_messages(system, prompt, schema, history),
+                "temperature": round(max(0.1, temperature * TEMP_SCALE + 0.15 * attempt), 3),
+                "max_tokens": max(NUM_PREDICT, 512),
+                "response_format": {"type": "json_object"},
+                **extra,
+            }
+            req = urllib.request.Request(base_url + "/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                                         headers=hdrs, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=90) as r:
+                    out = json.loads(r.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as e:
+                body = e.read().decode("utf-8", "ignore")[:240]
+                last_err = RuntimeError(f"OpenAI API hatası {e.code} ({mdl}): {body}")
+                if attempt == 0 and (e.code >= 500 or "repeat" in body.lower()):
+                    print(f"[lokal/{provider}] tekrar deneme ({e.code}, {mdl})…", flush=True)
+                    extra["frequency_penalty"] = 0.35
+                    continue
+                raise last_err from e
+            except Exception as e:  # noqa: BLE001
+                raise _openai_error(e, mdl) from e
+        if out is None:
+            raise last_err or RuntimeError(f"OpenAI API yanıt vermedi ({mdl})")
         dt = time.time() - t0
         tag = "Colab GPU" if provider == "remote" else "OpenAI API"
         STATUS["llm"] = f"hazır ({tag}: {mdl})"
@@ -737,14 +752,24 @@ def chat_stream(system: str, prompt: str, schema: type[BaseModel], temperature: 
                     yield piece
         print(f"[lokal/api] LLM akış {time.time() - t0:.2f} sn (ilk parça {first or 0:.2f} sn, {mdl})", flush=True)
         return
+    is_bilge = "bilge" in mdl.lower()
+    opts = {
+        "temperature": round(temperature * TEMP_SCALE, 3),
+        "num_ctx": 1536 if is_bilge else NUM_CTX,
+        "top_p": 0.9,
+        "repeat_penalty": REPEAT_PENALTY,
+        "num_predict": 220 if is_bilge else max(NUM_PREDICT, 280),
+    }
+    if OLLAMA_NUM_THREAD > 0:
+        opts["num_thread"] = OLLAMA_NUM_THREAD
     payload = {
         "model": mdl,
-        "messages": [{"role": "system", "content": system}, *_merge_roles(history or [], prompt)],
-        "format": schema.model_json_schema(),
+        "messages": (_openai_messages(system, prompt, schema, history) if is_bilge
+                     else [{"role": "system", "content": system}, *_merge_roles(history or [], prompt)]),
+        "format": "json" if is_bilge else schema.model_json_schema(),
         "stream": True,
         "keep_alive": "30m",
-        "options": {"temperature": round(temperature * TEMP_SCALE, 3), "num_ctx": NUM_CTX, "top_p": 0.9,
-                    "repeat_penalty": REPEAT_PENALTY, "num_predict": NUM_PREDICT},
+        "options": opts,
     }
     if _is_thinking_model(mdl) and not ALLOW_THINK:
         payload["think"] = False
@@ -782,20 +807,91 @@ def chat_stream(system: str, prompt: str, schema: type[BaseModel], temperature: 
 # ============================================================ ses -> metin
 # Alan sözlüğü: Whisper "POS" -> "Post", "iade" -> "Yadem" gibi alan terimlerini yanlış duyuyordu (kullanıcı raporları).
 # Kısa bir bağlam cümlesi modeli bu kelimelere yönlendirir. Kapatmak için LOKAL_ASR_SOZLUK=0.
-ASR_PROMPT = ("Telekom çağrı merkezi görüşmesi. İnternet, modem, POS cihazı, fatura, iade, ek paket, taahhüt, "
-              "nakil, teknisyen, arıza kaydı, fiber, megabit, operatör.")
+# Kısa, nötr bağlam cümlesi: uzun kelime listesi sessiz kayıtlarda Whisper tarafından birebir halüsinasyon olarak okunuyordu.
+ASR_PROMPT = "Türkçe müşteri hizmetleri telefon görüşmesi."
 ASR_USE_PROMPT = os.getenv("LOKAL_ASR_SOZLUK", "1") != "0"
+# Bulut OpenAI-uyumlu STT (Groq/OpenAI whisper-large-v3-turbo, ~0.4 sn). Kapatmak için LOKAL_BULUT_WHISPER= (boş).
+CLOUD_ASR_MODEL = os.getenv("LOKAL_BULUT_WHISPER", "whisper-large-v3-turbo").strip()
+_ASR_HALLUCINATIONS = re.compile(
+    r"^(?:"
+    r"türkçe müşteri hizmetleri telefon görüşmesi\.?|"
+    r"telekom çağrı merkezi görüşmesi.*|"
+    r"(?:izlediğiniz için\s+)?teşekkür(?:ler| ederim)\.?(\s*(?:kanalıma|karılma)\s+hoş\s+geldiniz\.?)?|"
+    r"(?:kanalıma|karılma)\s+hoş\s+geldiniz\.?|"
+    r"abone olmayı unutmayın\.?|"
+    r"altyazı\s+.*|"
+    r"bir sonraki videoda görüşmek üzere\.?"
+    r")$",
+    re.I,
+)
+
+
+def _clean_asr_text(text: str, rms: float) -> str:
+    text = (text or "").strip()
+    if not text:
+        return ""
+    if _ASR_HALLUCINATIONS.match(text):
+        low = text.lower()
+        if any(k in low for k in ("kanalıma", "karılma", "abone", "müşteri hizmetleri", "telekom çağrı")) or rms < 0.015:
+            return ""
+    return text
+
+
+def _transcribe_cloud(wav_bytes: bytes) -> str | None:
+    """OpenAI-uyumlu API üzerinden whisper-large-v3-turbo (~0.4 sn). Başarısız olursa None döner (lokale düşer)."""
+    if not (OPENAI_URL and OPENAI_KEY and CLOUD_ASR_MODEL):
+        return None
+    import uuid as _uuid
+    b = "----DuyguASR" + _uuid.uuid4().hex
+    parts = [
+        f'--{b}\r\nContent-Disposition: form-data; name="model"\r\n\r\n{CLOUD_ASR_MODEL}\r\n'.encode(),
+        f'--{b}\r\nContent-Disposition: form-data; name="language"\r\n\r\ntr\r\n'.encode(),
+        f'--{b}\r\nContent-Disposition: form-data; name="temperature"\r\n\r\n0\r\n'.encode(),
+        f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="clip.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode(),
+        wav_bytes,
+        f"\r\n--{b}--\r\n".encode(),
+    ]
+    hdrs = {
+        "Content-Type": f"multipart/form-data; boundary={b}",
+        "User-Agent": "DuyguAvcisi/1.0",
+        "Authorization": f"Bearer {OPENAI_KEY}",
+    }
+    t0 = time.time()
+    try:
+        req = urllib.request.Request(OPENAI_URL + "/audio/transcriptions", data=b"".join(parts), headers=hdrs, method="POST")
+        with urllib.request.urlopen(req, timeout=20) as r:
+            res = json.loads(r.read().decode("utf-8"))
+        dt = time.time() - t0
+        STATUS["whisper"] = f"hazır (Bulut API: {CLOUD_ASR_MODEL})"
+        print(f"[lokal/api] Whisper {dt:.2f} sn ({CLOUD_ASR_MODEL})", flush=True)
+        return (res.get("text") or "").strip()
+    except Exception as e:  # noqa: BLE001
+        print(f"[lokal/api] Bulut Whisper başarısız ({type(e).__name__}: {str(e)[:80]}), lokal '{WHISPER_MODEL}' kullanılıyor", flush=True)
+        return None
 
 
 def transcribe(wav_bytes: bytes) -> str:
     def load():
         from faster_whisper import WhisperModel
         return WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+    x = wav_to_float(wav_bytes)
+    rms = float(np.sqrt(np.mean(x ** 2))) if x.size else 0.0
+    # Neredeyse tamamen sessiz kayıtlarda Whisper YouTube/prompt halüsinasyonu üretmesin
+    if x.size == 0 or rms < 0.004:
+        return ""
+    cloud_txt = _transcribe_cloud(wav_bytes)
+    if cloud_txt is not None:
+        return _clean_asr_text(cloud_txt, rms)
     model = _get("whisper", load)
-    segs, _ = model.transcribe(wav_to_float(wav_bytes), language="tr", beam_size=2, repetition_penalty=1.1,
-                             no_repeat_ngram_size=3, condition_on_previous_text=False,
-                             initial_prompt=ASR_PROMPT if ASR_USE_PROMPT else None)
-    return " ".join(s.text.strip() for s in segs).strip()
+    segs, _ = model.transcribe(
+        x, language="tr", beam_size=5, repetition_penalty=1.1,
+        no_repeat_ngram_size=3, condition_on_previous_text=False,
+        vad_filter=True, vad_parameters={"min_silence_duration_ms": 350},
+        no_speech_threshold=0.55, log_prob_threshold=-1.0, compression_ratio_threshold=2.2,
+        initial_prompt=ASR_PROMPT if ASR_USE_PROMPT else None,
+    )
+    parts = [s.text.strip() for s in segs if getattr(s, "no_speech_prob", 0.0) < 0.70 and s.text.strip()]
+    return _clean_asr_text(" ".join(parts).strip(), rms)
 
 
 # ============================================================ sesten duygu
@@ -971,7 +1067,7 @@ CHURN_PATTERNS = [r"(abonelik|aboneliğ|hat|sözleşme|üyelik|internet)\w*[^.!?
                   r"iptal\w*[^.!?]{0,30}(sözleşme|abonelik|aboneliğ|hattı)"]
 TOPICS = {
     # "post": Whisper "POS"u sık sık "post" diye yazıyor; kullanıcı raporunda POS cümlesi bu yüzden faturaya sayılmıştı
-    "internet_kesintisi": [r"internet\w*\s+(yok|gitti|kesik|çalışmıyor|gelmiyor)", r"kesinti", r"kesildi", r"bağlantı yok",
+    "internet_kesintisi": [r"internet['’]?\w*\s+(yok|gitti|kesik|çalışmıyor|gelmiyor)", r"kesinti", r"kesildi", r"bağlantı yok",
                            r"\bpos\w*", r"\bpost\b", r"modem"],
     "hiz_sorunu": [r"yavaş", r"\bhız", r"mbps", r"kopuyor", r"donuyor", r"ping"],
     # yalın "para" çıkarıldı: "para kaybediyorum / para geçirmiyorum" internet kesintisi cümlelerinde de geçiyor

@@ -115,10 +115,10 @@ body.reveal .track .truth{display:block}
   <button id="pauseBtn" disabled>Duraklat</button>
   <label class="chk"><input type="checkbox" id="reveal"> Gizli gerçeği göster</label>
   <span style="flex-basis:100%;height:0"></span>
-  <select id="recSel" aria-label="Kayıtlı görüşmeler" style="max-width:340px"></select>
+  <select id="recSel" aria-label="Kayıtlı görüşmeler" style="max-width:300px"></select>
   <button id="replayBtn" disabled title="Kayıtlı sesli görüşmeyi API kullanmadan tekrar oynat">Kayıtlı görüşmeyi oynat</button>
-  <select id="llmSel" aria-label="Aktif Dil Modeli" title="Aktif Diyalog LLM" style="max-width:260px"></select>
-  <select id="txtEngSel" aria-label="Türkçe Duygu Motoru" title="Metin Duygu & Deyim Motoru" style="max-width:240px"></select>
+  <label class="chk" style="gap:6px"><span>💬 Cevap Modeli:</span><select id="llmSel" aria-label="Operatör Cevap Modeli" style="min-width:220px"></select></label>
+  <label class="chk" style="gap:6px"><span>📖 Söz/Deyim Analizi:</span><select id="txtEngSel" aria-label="Söz ve Deyim Analizi" style="min-width:210px"></select></label>
 </div>
 
 <main>

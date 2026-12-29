@@ -140,9 +140,28 @@ main{display:grid;grid-template-columns:minmax(350px,1.02fr) minmax(0,1.22fr);ga
   <button class="call-end" id="hangupBtn" type="button" disabled>📴 Görüşmeyi Sonlandır</button>
   <span class="call-status"><span class="dot" id="callDot"></span><span id="callState">Hat kapalı · Bağlanmak için tıkla</span></span>
   <span class="call-timer" id="callTimer">00:00</span>
-  <select id="llmSel" title="Aktif Operatör LLM" style="padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;max-width:240px"></select>
-  <select id="txtEngSel" title="Metin Duygu & Deyim Motoru" style="padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;max-width:230px"></select>
   <span class="badge" id="ctxBadge" style="margin-left:auto">Bağlam: –</span>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:8px 20px;background:var(--surface);border-bottom:1px solid var(--border);font-size:12.5px">
+  <label style="display:inline-flex;align-items:center;gap:6px">
+    <span class="sub" style="font-weight:650;white-space:nowrap">💬 Operatör Cevap Modeli:</span>
+    <select id="llmSel" title="Operatör Deniz'in cevabını ve araç seçimini yapan dil modeli" style="padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:inherit;font-size:12.5px;min-width:250px"></select>
+  </label>
+  <label style="display:inline-flex;align-items:center;gap:6px">
+    <span class="sub" style="font-weight:650;white-space:nowrap">📖 Söz & Deyim Analizi:</span>
+    <select id="txtEngSel" title="Müşterinin söylediklerindeki öfke, deyim ve kinayeyi analiz eden metin katmanı" style="padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:inherit;font-size:12.5px;min-width:235px"></select>
+  </label>
+  <span class="pill" title="Senin eğittiğin ses tonu duygu modeli — her zaman lokalde aktif">🎧 Ses Tonu: <b>e2v_ince.pt</b></span>
+  <span class="pill" title="Konuşmayı yazıya çeviren model">🎤 Ses→Yazı: <b>Whisper-turbo</b></span>
+  <span class="sub" id="pipelineHint" style="flex-basis:100%;font-size:11.5px;margin-top:-4px"></span>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:7px 20px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:12.5px">
+  <span class="sub" style="font-weight:650">⚡ Colab GPU Bağla (İsteğe Bağlı · BİLGE-9B’yi ~3 sn’ye hızlandırır):</span>
+  <input type="text" id="colabUrl" placeholder="https://xxxx.trycloudflare.com/v1" style="flex:1;min-width:220px;max-width:420px;padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:12px">
+  <input type="text" id="colabMdl" value="bilge-9b-talimat" title="Uzak model adı" style="width:140px;padding:5px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:12px">
+  <button type="button" id="colabConnectBtn" style="padding:5px 11px;font-size:12px;background:var(--s3);color:#fff;border-color:transparent;font-weight:650">⚡ GPU Bağla</button>
+  <button type="button" id="colabDisconnectBtn" style="display:none;padding:5px 9px;font-size:12px">✕ Kes</button>
+  <span class="sub" id="colabNote" style="font-size:11.5px"></span>
 </div>
 
 <main>
@@ -429,7 +448,7 @@ async function startMic(){
   $('micBtn').disabled = true;
   $('micBtn').textContent = '⏳ Mikrofon açılıyor…';
   try{
-    const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: false}});
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true}});
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     if(ctx.state === 'suspended') await ctx.resume();
     const src = ctx.createMediaStreamSource(stream);
@@ -682,11 +701,20 @@ function renderOperatorTurn(a){
 }
 
 function updateEngineLabels(eng, llmSpec){
-  const llmShort = (llmSpec || $('llmSel').value || '').split(':').slice(1).join(':') || 'LLM';
+  const spec = llmSpec || $('llmSel').value || '';
+  const prov = spec.split(':')[0];
+  const llmShort = spec.split(':').slice(1).join(':') || 'LLM';
+  const where = prov === 'remote' ? 'Colab GPU' : (prov === 'api' ? 'Bulut' : 'Yerel CPU');
   const extra = eng === 'llm_judge' ? ` + 🧠 ${llmShort}` : (eng === 'bilge_embed' ? ' + 🇹🇷 Bilge-embed-1B' : '');
+  const txtDesc = eng === 'llm_judge'
+    ? `BERTurk-8 + seçili operatör modeli (<b>${E(llmShort)}</b>) sözlerdeki deyim ve kinayeyi puanlar`
+    : (eng === 'bilge_embed'
+      ? `BERTurk-8 + yerel <b>TÜBİTAK Bilge-embed-1B</b> sözlerdeki anlam/deyim benzerliğini puanlar`
+      : `Yalnız <b>BERTurk-8 + Sentiment-BERT</b> temel metin analizi yapar (ek deyim yargıcı kapalı)`);
   $('chatTitle').textContent = `Canlı Telefon Görüşmesi · Operatör Deniz (${llmShort})`;
   $('angerTitle').textContent = `Anlık Öfke Ölçer (Ses e2v_ince + BERTurk-8${extra} + Psikoloji)`;
   $('txtTitle').textContent = `Metin Modeli (BERTurk-8${extra})`;
+  $('pipelineHint').innerHTML = `<b>Şu an aktif:</b> Cevabı <b>${E(llmShort)}</b> (${where}) üretiyor · Ses tonunu senin eğittiğin <b>e2v_ince.pt</b> ölçüyor · ${txtDesc}.`;
 }
 
 async function syncModelSelect(){
@@ -704,22 +732,79 @@ async function syncModelSelect(){
 $('llmSel').onchange = syncModelSelect;
 $('txtEngSel').onchange = syncModelSelect;
 
+function renderModelCatalog(m, info){
+  $('llmSel').innerHTML = (m.llm_modeller || []).map(x =>
+    `<option value="${E(x.id)}" ${x.hazir?'':'disabled'}>${E(x.ad)}</option>`).join('');
+  $('txtEngSel').innerHTML = (m.metin_motorlari || []).map(x =>
+    `<option value="${E(x.id)}" ${x.hazir?'':'disabled'}>${E(x.ad)}</option>`).join('');
+  $('llmSel').value = m.aktif_llm;
+  $('txtEngSel').value = m.aktif_metin_motor;
+  updateEngineLabels(m.aktif_metin_motor, m.aktif_llm);
+  const rg = m.remote_gpu || {};
+  if(rg.bagli){
+    $('colabUrl').value = rg.url || '';
+    $('colabMdl').value = rg.model || 'bilge-9b-talimat';
+    $('colabDisconnectBtn').style.display = 'inline-block';
+    $('colabNote').innerHTML = `<b style="color:var(--good)">✓ Colab GPU bağlı:</b> ${E(rg.model)}`;
+  } else {
+    $('colabDisconnectBtn').style.display = 'none';
+  }
+  if(info){
+    $('modelBadge').textContent = info.mod === 'lokal'
+      ? `${info.metin_modeli} · ${info.tts_modeli} · ${m.aktif_metin_motor}`
+      : info.mod.toUpperCase();
+  }
+}
+
+$('colabConnectBtn').onclick = async () => {
+  const url = $('colabUrl').value.trim();
+  const model = $('colabMdl').value.trim() || 'bilge-9b-talimat';
+  if(!url){ $('colabNote').innerHTML = '<b style="color:var(--neg)">Önce Colab URL yapıştır.</b>'; return; }
+  $('colabConnectBtn').disabled = true;
+  $('colabNote').textContent = 'Colab GPU doğrulanıyor…';
+  try{
+    const res = await fetch('/api/models/remote', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({url, model})
+    });
+    const d = await res.json();
+    if(!res.ok) throw new Error(d.detail || res.statusText);
+    const selRes = await fetch('/api/models/select', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({llm: 'remote:' + d.model, metin_motor: $('txtEngSel').value})
+    });
+    const m = await selRes.json();
+    const info = await (await fetch('/api/info')).json();
+    renderModelCatalog(m, info);
+    $('colabNote').innerHTML = `<b style="color:var(--good)">✓ Colab GPU bağlandı ve Operatör Deniz için seçildi!</b>`;
+  }catch(e){
+    $('colabNote').innerHTML = `<b style="color:var(--neg)">Bağlantı hatası:</b> ${E(e.message)}`;
+  }finally{
+    $('colabConnectBtn').disabled = false;
+  }
+};
+
+$('colabDisconnectBtn').onclick = async () => {
+  const d = await (await fetch('/api/models/remote', {method: 'DELETE'})).json();
+  const firstLlm = (d.llm_modeller || []).find(x => x.hazir)?.id;
+  if(firstLlm && String(d.aktif_llm || '').startsWith('remote:')){
+    await fetch('/api/models/select', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({llm: firstLlm})
+    });
+  }
+  const [info, m] = await Promise.all([fetch('/api/info').then(r => r.json()), fetch('/api/models').then(r => r.json())]);
+  renderModelCatalog(m, info);
+  $('colabNote').textContent = 'Bağlantı kesildi · Yerel/bulut modele dönüldü.';
+};
+
 async function init(){
   try{
     const [info, m] = await Promise.all([
       fetch('/api/info').then(r => r.json()),
       fetch('/api/models').then(r => r.json()),
     ]);
-    $('llmSel').innerHTML = (m.llm_modeller || []).map(x =>
-      `<option value="${E(x.id)}" ${x.hazir?'':'disabled'}>${E(x.ad)}</option>`).join('');
-    $('txtEngSel').innerHTML = (m.metin_motorlari || []).map(x =>
-      `<option value="${E(x.id)}" ${x.hazir?'':'disabled'}>${E(x.ad)}</option>`).join('');
-    $('llmSel').value = m.aktif_llm;
-    $('txtEngSel').value = m.aktif_metin_motor;
-    updateEngineLabels(m.aktif_metin_motor, m.aktif_llm);
-    $('modelBadge').textContent = info.mod === 'lokal'
-      ? `${info.metin_modeli} · ${info.tts_modeli} · ${m.aktif_metin_motor}`
-      : info.mod.toUpperCase();
+    renderModelCatalog(m, info);
   }catch(_){}
 }
 init();

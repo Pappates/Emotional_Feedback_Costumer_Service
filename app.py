@@ -393,6 +393,31 @@ def _clean_tool_leaks(text: str) -> str:
     return t[:1].upper() + t[1:] if t else t
 
 
+_TOOL_CUST_CUES = {
+    "ariza_kaydi_ac":      r"internet|kesik|kesinti|kesildi|bağlantı|baglanti|modem|pos\b|hat\b|çalışmıyor|calismiyor|gelmiyor|arıza|ariza",
+    "teknisyen_randevusu": r"internet|kesik|kesinti|modem|teknisyen|ekip|randevu|arıza|ariza|gelmedi|adres",
+    "hat_optimizasyonu":   r"internet|hız|hiz|yavaş|yavas|kopuyor|donuyor|ping|mbps|hat\b|kesinti",
+    "fatura_incele_iade":  r"fatura|ücret|ucret|tutar|iade|paket|tl\b|lira|ödeme|odeme|fazla|kesmiş|kesmis",
+    "nakil_islemi":        r"nakil|taşın|tasin|adres|yeni ev|ofis",
+    "kampanya_tanimla":    r"iptal|ayrıl|ayril|başka operatör|baska operator|sözleşme|sozlesme|indirim|kampanya|telafi",
+}
+
+
+def _filter_relevant_tools(tools: list[str], cust_text: str, konu: str, ofke: float) -> list[str]:
+    """Müşterinin gerçekte bahsetmediği bir sorun için modelin uydurduğu araçları (örn. 'Mabii' -> arıza kaydı) engeller."""
+    import re as _re
+    low = (cust_text or "").lower()
+    has_any_telecom = (konu != "diger") or any(_re.search(p, low) for p in _TOOL_CUST_CUES.values())
+    if not has_any_telecom:
+        return []
+    out = []
+    for tk in tools:
+        pat = _TOOL_CUST_CUES.get(tk)
+        if pat and (_re.search(pat, low) or (tk == "kampanya_tanimla" and ofke >= 2.5 and has_any_telecom)):
+            out.append(tk)
+    return out
+
+
 def _canli_reply(oturum: str, analiz: dict, senaryo: bool = False) -> dict | None:
     """Canlı operatör yanıtı: Bandit ödül/strateji güncellemesi + araç/işlem çalıştırma + tam hafızalı chatbot + ElevenLabs."""
     from core import llm, local
@@ -437,11 +462,13 @@ def _canli_reply(oturum: str, analiz: dict, senaryo: bool = False) -> dict | Non
             "ilerleme_bonusu": round(prog_b, 4), "ham_odul": round(ham, 4), "ogrenmeye_giren": round(clipped, 4),
         }
 
-    # 2) Strateji ve ton seçimi (Bandit + psikolojik öneri uyumu)
+    # 2) Strateji ve ton seçimi (Bandit + psikolojik öneri uyumu + konu dışı netleştirme)
     beyin_once = learner.snapshot()
     s_key, s_samples = learner.select("strateji")
     t_key, t_samples = learner.select("ton")
-    if ofke >= 2.2 and s_key == "dinle_sor":
+    if konu == "diger" and not sess["done_tools"]:
+        s_key = "empati" if ofke >= 1.5 else "dinle_sor"
+    elif ofke >= 2.2 and s_key == "dinle_sor":
         s_key = ps.get("oneri_strateji") or "empati"
     strat_ad = STRATEGIES[s_key]["ad"]
     ton_ad = TONES[t_key]["ad"]
@@ -465,7 +492,11 @@ def _canli_reply(oturum: str, analiz: dict, senaryo: bool = False) -> dict | Non
         + f"- KULLANABİLECEĞİN AÇIK ARAÇLAR (yalnızca müşterinin bahsettiği sorun için `araclar` listesine ekle):\n{avail_tools or '(tüm işlemler tamamlandı)'}\n"
         + "- SOHBET KURALI: Müşteriyle canlı telefonda konuşan gerçek bir operatörsün. Tüm konuşmayı hatırla, "
           "müşterinin SON söylediği soruna doğrudan yanıt ver ve çözmek için uygun aracı `araclar` içine yaz (en fazla 2 araç). "
-          "Araç kodlarını (`ariza_kaydi_ac` gibi alt çizgili adları) asla `cevap` metnine yazma; 2-3 kısa, doğal, sıcak Türkçe cümle kur."
+          "Araç kodlarını (`ariza_kaydi_ac` gibi alt çizgili adları) asla `cevap` metnine yazma; 2-3 kısa, doğal, sıcak Türkçe cümle kur.\n"
+        + "- ANLAŞILMAYAN / KONU DIŞI KONUŞMA KURALI: Müşterinin SON söylediği cümle belirsiz, kopuk, alakasız ya da "
+          "telekom çağrı merkezi konuları (internet, hız, fatura, nakil, abonelik) dışında ise ASLA kafandan arıza/fatura/teknisyen "
+          "randevusu uydurma ve `araclar` listesini BOŞ (`[]`) bırak! Müşterinin tepkisini/öfkesini anlayışla karşılayıp tam olarak "
+          "hangi konuda yardımcı olabileceğini ya da söylediğini tekrar etmesini nazikçe ve doğal bir dille sor."
     )
 
     t_llm0 = _time.perf_counter()
@@ -483,7 +514,8 @@ def _canli_reply(oturum: str, analiz: dict, senaryo: bool = False) -> dict | Non
         )
     llm_ms = round((_time.perf_counter() - t_llm0) * 1000)
 
-    # Metinde "yaptım/açtım/iade/kampanya" geçip araç listesinde unutulan varsa yakala (tekrar etmeden)
+    # Metinde "yaptım/açtım/iade/kampanya" geçip araç listesinde unutulan varsa yakala (yalnız müşteri gerçekten bahsettiyse!)
+    cust_all = " ".join(m["content"] for m in hist if m["role"] == "user")
     if len(raw_tools) < 2 and cevap_metin:
         low = ascii_tr(cevap_metin)
         for tk, pat in TOOL_HINTS.items():
@@ -491,6 +523,7 @@ def _canli_reply(oturum: str, analiz: dict, senaryo: bool = False) -> dict | Non
                 raw_tools.append(tk)
                 if len(raw_tools) >= 2:
                     break
+    raw_tools = _filter_relevant_tools(raw_tools, cust_all, konu, ofke)
 
     # Yeni araçları çalıştır (her araç en fazla bir kez!)
     yeni_islemler = []
@@ -851,18 +884,29 @@ def model_test_run(req: ModelTestReq):
     strat_ad = STRATEGIES[s_key]["ad"]
     ton_ad = TONES[t_key]["ad"]
 
-    short_tools = ", ".join(TOOLS.keys())
+    short_tools = (
+        "ariza_kaydi_ac (internet kesintisi, ekip 4 saat), "
+        "teknisyen_randevusu (ekip/randevu, bugün 16:00-18:00), "
+        "hat_optimizasyonu (yavaş hız/kopma), "
+        "fatura_incele_iade (fazla/hatalı ücret, 240 TL iade), "
+        "nakil_islemi (taşınma/adres nakli, 2 iş günü), "
+        "kampanya_tanimla (iptal/ayrılma tehdidi, %30 indirim + 50 GB)"
+    )
     t_llm0 = _time.perf_counter()
     cevap_metin, raw_tools, llm_hata = "", [], None
     if fused_mode:
         sys_prompt = (
             "Sen bir telekom çağrı merkezi operatörüsün (adın Deniz) ve aynı zamanda Türkçe dil/deyim uzmanısın.\n"
-            f"- Strateji: {strat_ad} | Ton: {ton_ad} | Açık araçlar: {short_tools}\n"
+            f"- Strateji: {strat_ad} | Ton: {ton_ad}\n"
+            f"- Açık araçlar: {short_tools}\n"
+            "- Şirket kuralları: Nakil 2 iş günü sürer (3-5 iş günü deme); arıza ekibi en geç 4 saatte gelir; "
+            "sözleşme iptali/başka operatör tehdidinde mutlaka `kampanya_tanimla` seç (%30 indirim + 50 GB teklif et); "
+            "asla kesin süre/ücretsiz sözü uydurma.\n"
             "- Görev 1 (Türkçe Anlama): Müşterinin sözlerini değerlendir. Öfkeli Türkçe deyimler ('beynime kan sıçradı', "
             "'tepem attı', 'sabır taşım çatladı', 'burnumdan soluyorum' vb.) veya kinaye/ironi varsa `ofke_skoru` 2.5-3.8 arası "
             "(0.0 ile 4.0 ölçeğinde!) ve `deyim_veya_kinaye: true` ver; sakin teşekkürde 0.0-0.5 ver. `gerekce` 1 kısa cümle.\n"
             "- Görev 2 (Operatör Yanıtı): `cevap` alanında 2 kısa, doğal, sıcak Türkçe cümleyle doğrudan yanıt ver; "
-            "uygun sistem araçlarını (en fazla 2, teşekkürde []) `araclar` listesine koy, araç kodlarını `cevap` metnine yazma."
+            "yalnızca müşterinin bahsettiği soruna uyan araçları (en fazla 2, teşekkürde []) `araclar` listesine koy, araç kodlarını `cevap` metnine yazma."
         )
         try:
             r = local.chat_json(sys_prompt, "", CombinedOperatorReply, temperature=0.45,
